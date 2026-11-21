@@ -305,7 +305,12 @@ of exhausting the machine.
 | | |
 | --- | --- |
 | [docs/verification.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/verification.md) | what the results are checked against, and the runs that were made |
-| [docs/comparison.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/comparison.md) | comparison with PauliPropagation.jl, Qiskit pauli-prop and cuPauliProp: features and timings |
+| [docs/comparison.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/comparison.md) | comparison with PauliPropagation.jl, Qiskit pauli-prop, cuPauliProp and monoprop: features and timings |
+
+## Citing
+
+[CITATION.cff](https://github.com/filipw/paulipropagation-qdk/blob/main/CITATION.cff) has the
+citation; on GitHub, "Cite this repository" gives it as BibTeX.
 
 ## License and attribution
 

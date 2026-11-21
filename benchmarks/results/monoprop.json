@@ -1,0 +1,126 @@
+{
+  "versions": {
+    "monoprop": "0.10.0",
+    "paulipropagation-qdk": "0.1.1"
+  },
+  "processor": "Apple M4 Pro",
+  "cores": 12,
+  "cases": {
+    "kicked_ising_eagle_127": {
+      "monoprop": {
+        "seconds": {
+          "1": 0.1010889169992879,
+          "8": 0.07434779207687825
+        },
+        "terms": 68160,
+        "expectation": 0.916727106474568
+      },
+      "paulipropagation-qdk": {
+        "seconds": {
+          "1": 0.049212625017389655,
+          "8": 0.019329624949023128
+        },
+        "terms": 6149,
+        "expectation": 0.9169548592826355
+      }
+    },
+    "readme_tfi_32": {
+      "monoprop": {
+        "seconds": {
+          "1": 0.004242375027388334,
+          "8": 0.020816041971556842
+        },
+        "terms": 1656,
+        "expectation": 0.15611204601918982
+      },
+      "paulipropagation-qdk": {
+        "seconds": {
+          "1": 0.0014939160319045186,
+          "8": 0.0014967079041525722
+        },
+        "terms": 1671,
+        "expectation": 0.15459672824142456
+      }
+    },
+    "tilted_ising_6x6": {
+      "monoprop": {
+        "seconds": {
+          "1": 0.7285288330167532,
+          "8": 0.22390079102478921
+        },
+        "terms": 1035180,
+        "expectation": 0.669611778343254
+      },
+      "paulipropagation-qdk": {
+        "seconds": {
+          "1": 0.6659943329868838,
+          "8": 0.11308191600255668
+        },
+        "terms": 1036142,
+        "expectation": 0.6696851623009762
+      }
+    }
+  },
+  "agreement": {
+    "case": "readme_tfi_32",
+    "max_weight": 4,
+    "terms": 19327,
+    "only_this_package": 0,
+    "only_monoprop": 0,
+    "largest_coefficient_difference": 4.998977350395006e-13
+  },
+  "lattice": {
+    "monoprop": {
+      "1": {
+        "seconds": 56.48148070985917,
+        "seconds_of_the_last_step": 14.971533542033285,
+        "terms": 33309328,
+        "expectation": 0.9286933588139181,
+        "peak_memory_mb": 6865.921875,
+        "seconds_of_every_run": [
+          56.73326370480936,
+          56.5168069585925,
+          56.48148070985917
+        ]
+      },
+      "8": {
+        "seconds": 17.926556628546678,
+        "seconds_of_the_last_step": 4.904925208073109,
+        "terms": 33309328,
+        "expectation": 0.9286933588139166,
+        "peak_memory_mb": 5717.21875,
+        "seconds_of_every_run": [
+          18.32507012388669,
+          17.926556628546678,
+          19.049016957869753
+        ]
+      }
+    },
+    "paulipropagation-qdk": {
+      "1": {
+        "seconds": 99.32908945996314,
+        "seconds_of_the_last_step": 32.155917125055566,
+        "terms": 31164633,
+        "expectation": 0.9290742115849903,
+        "peak_memory_mb": 12019.875,
+        "seconds_of_every_run": [
+          102.56886683008634,
+          99.32908945996314,
+          105.27274966682307
+        ]
+      },
+      "8": {
+        "seconds": 37.90594983228948,
+        "seconds_of_the_last_step": 10.78368520794902,
+        "terms": 31164633,
+        "expectation": 0.9290742115849903,
+        "peak_memory_mb": 15952.171875,
+        "seconds_of_every_run": [
+          38.125044458778575,
+          39.832394710043445,
+          37.90594983228948
+        ]
+      }
+    }
+  }
+}

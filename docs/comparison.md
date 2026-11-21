@@ -6,42 +6,45 @@
 | [PauliPropagation.jl](https://github.com/SparqleSim/PauliPropagation.jl) | 0.9.2 | the reference implementation of the method, in Julia |
 | [pauli-prop](https://github.com/Qiskit/pauli-prop) | 0.2.1 | the propagation routine under the error mitigation add-ons of Qiskit |
 | [cuPauliProp](https://github.com/NVIDIA/cuQuantum/tree/main/python/cuquantum/pauliprop) | cuQuantum 26.11 | building blocks for Pauli propagation on NVIDIA GPUs, without a circuit front end |
+| [monoprop](https://github.com/Algorithmiq/monoprop) | 0.10.0 | Pauli and Majorana propagation in C++ with a Python interface, on the cores of one machine or of a cluster |
 
-All four share the core of the method: a rotation splits a Pauli string that anticommutes with
+All five share the core of the method: a rotation splits a Pauli string that anticommutes with
 its generator into two, equal strings are added up, small terms are dropped.
 
 ## Features
 
-| | paulipropagation-qdk | PauliPropagation.jl | pauli-prop (Qiskit) | cuPauliProp (cuQuantum) |
-| --- | --- | --- | --- | --- |
-| Interface | Python, Rust | Julia | Python | Python, C |
-| Engine | Rust | Julia | Rust | CUDA library, distributed as a binary |
-| Runs on | CPU, all cores | CPU, all cores; a CUDA extension for rotations | CPU, one thread | NVIDIA GPU |
-| Platforms | macOS, Linux, Windows | wherever Julia runs | macOS, Linux, Windows | Linux with an NVIDIA GPU |
-| License | Apache-2.0 | Apache-2.0 | Apache-2.0 | BSD-3-Clause for the Python layer |
-| Circuits from | QIR (Q#, OpenQASM through the QDK), or built gate by gate | built gate by gate; Yao circuits through an extension | Qiskit `QuantumCircuit` | none: gates are applied one by one |
-| Clifford gates | yes | yes | yes, moved to one end of the circuit first | yes |
-| Pauli rotations | on any qubits | on any qubits | on any qubits | on any qubits |
-| Gates from matrices | unitaries and transfer matrices on up to 5 qubits | unitaries and transfer matrices | no | no |
-| Noise | Pauli channels on up to 6 qubits, depolarizing, dephasing, amplitude damping, any channel as a transfer matrix; the Pauli errors of a QDK `NoiseConfig` | depolarizing, dephasing, Pauli noise, amplitude damping, transfer matrices | Pauli-Lindblad channels | Pauli channels on 1 or 2 qubits, amplitude damping |
-| Observables and states | both pictures | both pictures | both pictures | both pictures |
-| Complex coefficients | yes | yes | no | yes |
-| Truncation by coefficient | absolute, and relative to the largest | absolute, and relative to the largest | absolute | absolute |
-| Truncation by weight | yes, also as a damping of the coefficient | yes, also as a damping of the coefficient | no | yes |
-| Truncation by path (`max_freq`, `max_sins`) | yes | yes | no | no |
-| Largest number of terms | yes | no | yes | no |
-| A rule of your own | yes | yes | no | no |
-| Gradients for all angles in one pass | yes | yes | no | yes |
-| Surrogate for many angles | yes | yes | no | no |
-| Resampling and Monte Carlo paths | yes | yes | no | no |
-| Estimate of the truncation error | yes | yes | sum of the dropped coefficients | no |
-| Merging by symmetry | translations on rings and tori, or any function | translations on rings and tori, or any function | no | no |
-| Imaginary-time evolution | no | yes | no | no |
-| Operator conjugated by an operator | no | no | yes, with a largest number of terms | no |
-| Same result on any number of threads | bit for bit | not stated | one thread | not stated |
+| | paulipropagation-qdk | PauliPropagation.jl | pauli-prop (Qiskit) | cuPauliProp (cuQuantum) | monoprop |
+| --- | --- | --- | --- | --- | --- |
+| Interface | Python, Rust | Julia | Python | Python, C | Python, C++ |
+| Engine | Rust | Julia | Rust | CUDA library, distributed as a binary | C++ |
+| Runs on | CPU, all cores | CPU, all cores; a CUDA extension for rotations | CPU, one thread | NVIDIA GPU | CPU, all cores; several nodes with MPI |
+| Platforms | macOS, Linux, Windows | wherever Julia runs | macOS, Linux, Windows | Linux with an NVIDIA GPU | Linux, macOS on arm64 |
+| License | Apache-2.0 | Apache-2.0 | Apache-2.0 | BSD-3-Clause for the Python layer | Apache-2.0 |
+| Circuits from | QIR (Q#, OpenQASM through the QDK), or built gate by gate | built gate by gate; Yao circuits through an extension | Qiskit `QuantumCircuit` | none: gates are applied one by one | built gate by gate; Qiskit circuits of Pauli rotations |
+| Clifford gates | yes | yes | yes, moved to one end of the circuit first | yes | as rotations only |
+| Pauli rotations | on any qubits | on any qubits | on any qubits | on any qubits | on any qubits; also of a sum of commuting strings |
+| Gates from matrices | unitaries and transfer matrices on up to 5 qubits | unitaries and transfer matrices | no | no | no |
+| Noise | Pauli channels on up to 6 qubits, depolarizing, dephasing, amplitude damping, any channel as a transfer matrix; the Pauli errors of a QDK `NoiseConfig` | depolarizing, dephasing, Pauli noise, amplitude damping, transfer matrices | Pauli-Lindblad channels | Pauli channels on 1 or 2 qubits, amplitude damping | no |
+| Observables and states | both pictures | both pictures | both pictures | both pictures | both pictures |
+| Complex coefficients | yes | yes | no | yes | no |
+| Truncation by coefficient | absolute, and relative to the largest | absolute, and relative to the largest | absolute | absolute | absolute |
+| Truncation by weight | yes, also as a damping of the coefficient | yes, also as a damping of the coefficient | no | yes | yes; strings of Z alone are kept |
+| Truncation by path (`max_freq`, `max_sins`) | yes | yes | no | no | `max_sins`, for a stored graph |
+| Largest number of terms | yes | no | yes | no | no |
+| A rule of your own | yes | yes | no | no | no |
+| Gradients for all angles in one pass | yes | yes | no | yes | yes |
+| Surrogate for many angles | yes | yes | no | no | yes, a stored graph |
+| Resampling and Monte Carlo paths | yes | yes | no | no | no |
+| Estimate of the truncation error | yes | yes | sum of the dropped coefficients | no | no |
+| Merging by symmetry | translations on rings and tori, or any function | translations on rings and tori, or any function | no | no | no |
+| Imaginary-time evolution | no | yes | no | no | no |
+| Operator conjugated by an operator | no | no | yes, with a largest number of terms | no | no |
+| Same result on any number of threads | bit for bit | not stated | one thread | not stated | to rounding |
 
 - "Not stated": the documentation of the package does not say.
 - The entries of cuPauliProp are from its Python interface, `cuquantum.pauliprop.experimental`.
+- The entries of monoprop are from its documentation and its Python interface. "To rounding":
+  its expectation values on 1 and on 8 threads differ in the last digits.
 
 ## Specific to each
 
@@ -51,6 +54,7 @@ its generator into two, equal strings are added up, small terms are dropped.
 | PauliPropagation.jl | the widest range of methods, and where new ones appear first: imaginary-time evolution, visualization of Pauli sums, counting of terms during a propagation, an interface to Yao, registers of any size |
 | pauli-prop | `propagate_through_operator`, which conjugates one Pauli-sum operator by another and generates only the largest contributions; the Pauli-Lindblad noise model that the Qiskit workflows learn from hardware; lightcone shading, propagated noise absorption and operator backpropagation are built on it |
 | cuPauliProp | GPUs, and runs distributed over several processes; it offers the operations (apply a gate, truncate, sort, trace, differentiate backwards) and leaves the simulator to its user |
+| monoprop | Majorana propagation for fermionic circuits; a sum partitioned over cores and, with MPI, over nodes; a stored graph of the propagation that gives expectation values and gradients at other angles |
 
 ## Agreement
 
@@ -59,6 +63,7 @@ its generator into two, equal strings are added up, small terms are dropped.
 | PauliPropagation.jl | every term under every truncation, with noise, as states; gradients, surrogates, merged symmetries, error estimates; random cases | [verification.md](verification.md) |
 | pauli-prop | every term on random circuits of Clifford gates and rotations without truncation, in both pictures | `tests/test_against_qiskit_pauli_prop.py` |
 | cuPauliProp | every term on the three benchmark circuits of up to a million terms, truncated by coefficient and by weight: no term in only one result, every coefficient equal to the last bit; on the two noisy circuits of 3.7e7 and 1.3e8 terms the number of terms, and the expectation value and the norm to 5e-14 | `benchmarks/cupauliprop.py` |
+| monoprop | every term on the transverse-field Ising chain truncated by weight alone: the same 19,327 strings, coefficients equal to 5e-13 | `benchmarks/monoprop_bench.py` |
 
 When comparing numbers with pauli-prop:
 
@@ -76,7 +81,7 @@ measured numbers are in [`benchmarks/results`](../benchmarks/results).
 
 | Machine | Processor | GPU |
 | --- | --- | --- |
-| Laptop | Apple M4 Pro, eight performance cores | |
+| Mac mini | Apple M4 Pro, eight performance cores | |
 | Azure `Standard_NC40ads_H100_v5` | AMD EPYC 9V84, 40 cores | NVIDIA H100 NVL, 94 GB |
 
 On x86-64 the package is built for x86-64-v2.
@@ -158,3 +163,33 @@ python benchmarks/cupauliprop.py
 - At 3.7e7 terms it is 2.4 times faster than paulipropagation-qdk on 40 cores, at 1.3e8 terms
   3.0 times.
 - One GPU and one machine.
+
+### monoprop
+
+On the M4 Pro: the benchmark cases without noise under their truncation, and the Pauli
+benchmark of the monoprop repository, 28 Trotter steps of the tilted-field Ising model on
+12 x 12 qubits with a coefficient threshold of 1e-6, one step at a time. Only the propagation
+is timed.
+
+```bash
+python benchmarks/monoprop_bench.py
+python benchmarks/monoprop_bench.py --lattice
+```
+
+| Case | Terms, monoprop | Terms, paulipropagation-qdk | monoprop, 1 thread | paulipropagation-qdk, 1 thread | monoprop, 8 threads | paulipropagation-qdk, 8 threads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Transverse-field Ising chain, 32 qubits, 32 layers | 1,656 | 1,671 | 4.2 ms | 1.5 ms | 21 ms | 1.5 ms |
+| Kicked Ising on the 127-qubit heavy-hex lattice, 20 layers | 68,160 | 6,149 | 101 ms | 49 ms | 74 ms | 19 ms |
+| Tilted-field Ising on 6 x 6 qubits, 14 layers | 1,035,180 | 1,036,142 | 0.73 s | 0.67 s | 0.22 s | 0.11 s |
+| Tilted-field Ising on 12 x 12 qubits, 28 steps | 33,309,328 | 31,164,633 | 56.5 s | 99.3 s | 17.9 s | 37.9 s |
+
+- The numbers of terms are not like for like: the two apply a coefficient threshold at
+  different points of a gate, and monoprop also counts strings whose coefficient has become
+  zero. The expectation values agree to 1.5e-3, 2.3e-4, 7e-5 and 3.8e-4.
+- On the three cases of up to 127 qubits paulipropagation-qdk is 1.1 to 2.8 times faster on
+  one thread and 2 to 14 times on 8 threads.
+- On 144 qubits monoprop is 1.8 times faster on one thread and 2.1 times on 8 threads, in
+  5.6 GB of memory where paulipropagation-qdk takes 15.6 GB (6.7 and 11.7 GB on one thread). paulipropagation-qdk stores a
+  Pauli string in full, two bits for every qubit of the register, in 1, 2, 4 or 8 words for X
+  and as many for Z: four from 129 qubits.
+- One machine.

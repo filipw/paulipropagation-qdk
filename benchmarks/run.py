@@ -10,7 +10,7 @@ and agree with the Julia results. The timings, the number of terms and the overl
 ``benchmarks/results/paulipropagation_qdk.json``.
 
 Without names, every case is run but the large ones, which need tens of gigabytes, from the
-smallest result to the largest: on a laptop a small case is slower right after a large one.
+smallest result to the largest: a small case is slower right after a large one.
 """
 
 from __future__ import annotations

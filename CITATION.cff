@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+type: software
+title: "paulipropagation-qdk: Pauli propagation for circuits compiled with the Microsoft Quantum Development Kit"
+abstract: >-
+  Pauli propagation for Q# and OpenQASM programs: expectation values of circuits compiled to QIR
+  with the Microsoft Quantum Development Kit, with truncation and noise.
+authors:
+  - given-names: Filip
+    family-names: Wojcieszyn
+    orcid: https://orcid.org/0000-0002-5557-7160
+version: 0.1.1
+date-released: 2026-11-17
+license: Apache-2.0
+repository-code: https://github.com/filipw/paulipropagation-qdk
+repository-artifact: https://pypi.org/project/paulipropagation-qdk/
+keywords:
+  - quantum computing
+  - Pauli propagation
+  - QDK
+  - Q#
+  - OpenQASM
+  - QIR
+  - simulation
