@@ -182,3 +182,16 @@ def test_qubit_loss_is_rejected(qir):
     noise.rx.loss = 0.01
     with pytest.raises(ValueError, match="qubit loss"):
         pp.circuit_from_qir(qir, noise=noise)
+
+
+
+def test_the_noise_table_of_a_toffoli_gate_is_not_read(qir):
+    """The QDK simulators decompose the gate and apply the tables of its parts only."""
+    noise = NoiseConfig()
+    noise.ccx.set_depolarizing(0.3)
+    assert pp.circuit_from_qir(qir, noise=noise).num_noise_channels == 0
+
+    exact = propagated(pp.circuit_from_qir(qir, noise=noise))
+    shots = sampled(qir, noise, "cpu")
+    for qubits in z_products():
+        assert exact[qubits] == pytest.approx(shots[qubits], abs=TOLERANCE, rel=0), qubits

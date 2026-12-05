@@ -16,10 +16,12 @@ mod coeff;
 mod engine;
 mod gate;
 mod gradient;
+mod majorana;
 mod montecarlo;
 mod pauli;
 mod propagate;
 pub mod reference;
+mod rewrite;
 mod sum;
 mod surrogate;
 
@@ -27,6 +29,7 @@ pub use capped::propagate_capped;
 pub use coeff::Coefficient;
 pub use gate::Gate;
 pub use gradient::{gradient, State};
+pub use majorana::MajoranaEncoding;
 pub use montecarlo::{
     estimate_mse, propagate_resampling, resample, sample_paths, sample_sum, PathLimits, Resampling,
     Rng,
@@ -34,8 +37,9 @@ pub use montecarlo::{
 pub use num_complex::Complex64;
 pub use pauli::{PauliOp, PauliString};
 pub use propagate::{
-    propagate, propagate_in_zones, propagate_with, CustomTruncation, Error, Picture, Truncation,
-    WeightDamping, Zones,
+    propagate, propagate_in_zones, propagate_with, CustomTruncation, Error, MajoranaDamping,
+    Picture, Truncation, WeightDamping, Zones,
 };
+pub use rewrite::cliffords_first;
 pub use sum::PauliSum;
 pub use surrogate::Surrogate;

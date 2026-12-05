@@ -15,6 +15,7 @@ use pauliprop::{
     propagate, propagate_with, Gate, PauliOp, PauliString, PauliSum, Picture, Truncation,
 };
 use rand::{rngs::StdRng, Rng};
+use std::collections::BTreeMap;
 use std::f64::consts::FRAC_1_SQRT_2;
 
 pub type Matrix = Vec<Vec<C>>;
@@ -131,6 +132,58 @@ pub fn string_matrix(ops: &[PauliOp]) -> Matrix {
 /// The operators of the `index`-th Pauli string on `n` qubits, in base 4.
 pub fn ops_of_index(index: usize, n: usize) -> Vec<PauliOp> {
     (0..n).map(|q| OPS[(index >> (2 * q)) & 3]).collect()
+}
+
+/// The product of two Pauli strings without its phase, operator by operator.
+pub fn product_without_phase(a: &[PauliOp], b: &[PauliOp]) -> Vec<PauliOp> {
+    use PauliOp::{I, X, Y, Z};
+    a.iter()
+        .zip(b)
+        .map(|(&a, &b)| match (a, b) {
+            (I, other) | (other, I) => other,
+            (X, X) | (Y, Y) | (Z, Z) => I,
+            (X, Y) | (Y, X) => Z,
+            (Y, Z) | (Z, Y) => X,
+            (Z, X) | (X, Z) => Y,
+        })
+        .collect()
+}
+
+/// The Majorana operators of the Jordan-Wigner encoding whose mode `j` is on qubit
+/// `order[j]`: `Z` on the qubits of the modes before `j`, then `X` or `Y`.
+pub fn jordan_wigner_operators(order: &[usize]) -> Vec<Vec<PauliOp>> {
+    let mut operators = Vec::new();
+    for mode in 0..order.len() {
+        for end in [PauliOp::X, PauliOp::Y] {
+            let mut ops = vec![PauliOp::I; order.len()];
+            for &q in &order[..mode] {
+                ops[q] = PauliOp::Z;
+            }
+            ops[order[mode]] = end;
+            operators.push(ops);
+        }
+    }
+    operators
+}
+
+/// Every product of some of the operators, with the number of operators in it.
+///
+/// # Panics
+/// If two sets of operators have the same product.
+pub fn majorana_lengths(operators: &[Vec<PauliOp>]) -> BTreeMap<Vec<PauliOp>, u32> {
+    let n = operators[0].len();
+    let mut lengths = BTreeMap::new();
+    for set in 0u32..1 << operators.len() {
+        let mut string = vec![PauliOp::I; n];
+        for (index, operator) in operators.iter().enumerate() {
+            if set >> index & 1 == 1 {
+                string = product_without_phase(&string, operator);
+            }
+        }
+        let before = lengths.insert(string, set.count_ones());
+        assert!(before.is_none(), "two sets of operators have one product");
+    }
+    lengths
 }
 
 pub fn sparse(ops: &[PauliOp]) -> Vec<(usize, PauliOp)> {

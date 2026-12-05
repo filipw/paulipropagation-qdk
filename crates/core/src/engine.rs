@@ -133,6 +133,8 @@ struct Keep<'a, const W: usize, C> {
     max_sins: u32,
     /// Whether there are rules beyond these.
     more: bool,
+    /// Whether the rules on the Majorana length are asked.
+    lengths: bool,
 }
 
 impl<const W: usize, C> Clone for Keep<'_, W, C> {
@@ -156,6 +158,15 @@ impl<'a, const W: usize, C: Coefficient> Keep<'a, W, C> {
             max_freq: truncation.max_freq.unwrap_or(u32::MAX),
             max_sins: truncation.max_sins.unwrap_or(u32::MAX),
             more: truncation.weight_damping.is_some() || rules.custom.is_some(),
+            lengths: rules.reads_length(),
+        }
+    }
+
+    /// Keeps the terms that the rules do not drop after a Clifford gate.
+    fn after_clifford(rules: &'a Rules<'a, W, C>, min_abs: f64) -> Self {
+        Self {
+            lengths: false,
+            ..Self::new(rules, min_abs)
         }
     }
 
@@ -184,7 +195,10 @@ impl<'a, const W: usize, C: Coefficient> Keep<'a, W, C> {
             | self.max_weight.is_some_and(|max| key.weight() > max)
             | (path.freq() > self.max_freq)
             | (path.sins() > self.max_sins);
-        self.all || !(dropped || (self.more && self.rules.drops(key, path, self.min_abs)))
+        self.all
+            || !(dropped
+                || (self.more && self.rules.drops_after_clifford(key, path, self.min_abs))
+                || (self.lengths && self.rules.drops_by_length(key, path.coeff())))
     }
 }
 
@@ -1246,7 +1260,7 @@ impl<'a, const W: usize, P: Path> Engine<'_, 'a, W, P> {
     fn conjugate(&mut self, gate: &'a Gate) {
         let rules = self.rules;
         let keep = if rules.reads_string() {
-            Keep::new(rules, rules.truncation.min_abs_coeff)
+            Keep::after_clifford(rules, rules.truncation.min_abs_coeff)
         } else {
             Keep::all(rules)
         };
@@ -1271,6 +1285,12 @@ impl<'a, const W: usize, P: Path> Engine<'_, 'a, W, P> {
             }
         } else {
             self.reach_all_of(&images.qubits);
+        }
+
+        // The rules on the Majorana length are not asked after this gate, so the strings it
+        // changes are not known to be kept by them.
+        if rules.reads_length() {
+            self.checked = false;
         }
 
         // Two strings anticommute exactly if their images do, so with the marks replaced by

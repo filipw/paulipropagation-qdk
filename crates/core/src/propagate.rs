@@ -1,8 +1,9 @@
 //! Propagation of a Pauli sum through a circuit.
 
 use crate::coeff::{Path, Tracked};
-use crate::{engine, Coefficient, Gate, PauliString, PauliSum};
+use crate::{engine, Coefficient, Gate, MajoranaEncoding, PauliString, PauliSum};
 use std::fmt;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -54,7 +55,16 @@ impl std::error::Error for Error {}
 /// neither a coefficient's size nor the rotations behind it, so after a Clifford gate terms
 /// are dropped only if a rule reads the Pauli string: `max_weight`, `weight_damping` or a
 /// custom rule.
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// The rules on the Majorana length are for circuits of fermionic gates. They are asked after
+/// every gate that is not a Clifford gate, about the strings as they are there, and not after
+/// a Clifford gate. A Clifford gate changes the length of a string, so a rotation between
+/// Clifford gates that a compiler puts around it is asked about strings that are not those of
+/// the fermionic operators: such a circuit has to go through [`cliffords_first`] before.
+/// A gate given as a matrix is not a Clifford gate here, whatever its matrix.
+///
+/// [`cliffords_first`]: crate::cliffords_first
+#[derive(Clone, Debug, PartialEq)]
 pub struct Truncation {
     /// Drop the Pauli strings with more than this many non-identity operators.
     pub max_weight: Option<u32>,
@@ -72,6 +82,23 @@ pub struct Truncation {
     pub max_sins: Option<u32>,
     /// Drop the terms whose coefficient, damped by the weight of the Pauli string, is small.
     pub weight_damping: Option<WeightDamping>,
+    /// Drop the Pauli strings that are the product of more than this many Majorana
+    /// operators, see [`MajoranaEncoding`].
+    pub max_majorana_length: Option<u32>,
+    /// Drop the terms whose coefficient, damped by the Majorana length of the Pauli string,
+    /// is small.
+    pub majorana_damping: Option<MajoranaDamping>,
+    /// The encoding that the Majorana lengths are taken in. Without one it is the
+    /// Jordan-Wigner encoding with mode `j` on qubit `j`.
+    pub majorana_encoding: Option<Arc<MajoranaEncoding>>,
+}
+
+/// Drops a term with coefficient `c` and a Pauli string of Majorana length `l` if
+/// `|c| * 10^(-gamma * l) < min_abs_coeff`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MajoranaDamping {
+    pub gamma: f64,
+    pub min_abs_coeff: f64,
 }
 
 /// Drops a term with coefficient `c` and a Pauli string of weight `w` if
@@ -103,6 +130,30 @@ impl Truncation {
             max_freq: None,
             max_sins: None,
             weight_damping: None,
+            max_majorana_length: None,
+            majorana_damping: None,
+            majorana_encoding: None,
+        }
+    }
+}
+
+impl Truncation {
+    /// Whether the rules can be asked about Pauli strings on `num_qubits` qubits.
+    pub(crate) fn validate(&self, num_qubits: usize) -> Result<(), Error> {
+        if self.majorana_damping.is_some_and(|damping| {
+            !damping.gamma.is_finite()
+                || damping.min_abs_coeff.is_nan()
+                || damping.min_abs_coeff < 0.0
+        }) {
+            return Err(Error::Invalid(
+                "the damping by Majorana length takes a finite rate and a threshold that is zero or positive",
+            ));
+        }
+        match &self.majorana_encoding {
+            Some(encoding) if encoding.num_qubits() != num_qubits => Err(Error::Invalid(
+                "the Majorana encoding is for another number of qubits",
+            )),
+            _ => Ok(()),
         }
     }
 }
@@ -199,6 +250,7 @@ pub fn propagate_in_zones<const W: usize, C: Coefficient>(
     for gate in circuit {
         gate.validate(sum.num_qubits())?;
     }
+    truncation.validate(sum.num_qubits())?;
     let rules = Rules { truncation, custom };
     let num_qubits = sum.num_qubits();
     let (strings, coeffs) = sum.take_ordered();
@@ -251,8 +303,50 @@ impl<const W: usize, C: Coefficient> Rules<'_, W, C> {
         }
     }
 
+    /// Whether a rule reads the Majorana length of the Pauli string.
+    pub(crate) fn reads_length(&self) -> bool {
+        self.truncation.max_majorana_length.is_some() || self.truncation.majorana_damping.is_some()
+    }
+
+    /// Whether a term is dropped after a gate that is not a Clifford gate.
     #[inline]
     pub(crate) fn drops<P: Path<Coeff = C>>(
+        &self,
+        string: &PauliString<W>,
+        path: &P,
+        min_abs: f64,
+    ) -> bool {
+        self.drops_after_clifford(string, path, min_abs)
+            || self.drops_by_length(string, path.coeff())
+    }
+
+    /// Whether a rule on the Majorana length drops a term.
+    #[inline]
+    pub(crate) fn drops_by_length(&self, string: &PauliString<W>, coeff: C) -> bool {
+        let truncation = self.truncation;
+        if !self.reads_length() {
+            return false;
+        }
+        let length = match &truncation.majorana_encoding {
+            // `validate` has compared the register of the encoding with that of the sum.
+            Some(encoding) => encoding.length_in_register(string),
+            None => string.jordan_wigner_length(),
+        };
+        if truncation
+            .max_majorana_length
+            .is_some_and(|max| length > max)
+        {
+            return true;
+        }
+        truncation.majorana_damping.is_some_and(|damping| {
+            coeff.abs() * 10f64.powf(-damping.gamma * f64::from(length)) < damping.min_abs_coeff
+        })
+    }
+
+    /// Whether a term is dropped after a Clifford gate, by every rule but those on the
+    /// Majorana length.
+    #[inline]
+    pub(crate) fn drops_after_clifford<P: Path<Coeff = C>>(
         &self,
         string: &PauliString<W>,
         path: &P,

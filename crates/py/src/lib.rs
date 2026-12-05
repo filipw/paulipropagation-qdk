@@ -1,8 +1,8 @@
 //! Python bindings for the Pauli propagation engine.
 
 use pauliprop::{
-    Coefficient, Complex64, CustomTruncation, Gate, PauliOp, PauliString, PauliSum as CoreSum,
-    Picture, Truncation, WeightDamping,
+    Coefficient, Complex64, CustomTruncation, Gate, MajoranaDamping, MajoranaEncoding, PauliOp,
+    PauliString, PauliSum as CoreSum, Picture, Truncation, WeightDamping,
 };
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -806,6 +806,64 @@ impl Circuit {
         Ok(circuit)
     }
 
+    /// The gates as `(name, qubits, angle)`, in the order of the circuit. A Clifford gate has
+    /// its name and no angle, a rotation has the operators of its generator as its name, a
+    /// gate given as a matrix has the name `matrix`, and a noise channel the name `noise`.
+    #[getter]
+    fn gates(&self) -> Vec<(String, Vec<usize>, Option<f64>)> {
+        let named = |name: &str, qubits: &[usize]| (name.to_string(), qubits.to_vec(), None);
+        self.gates
+            .iter()
+            .map(|gate| match gate {
+                Gate::H(q) => named("h", &[*q]),
+                Gate::X(q) => named("x", &[*q]),
+                Gate::Y(q) => named("y", &[*q]),
+                Gate::Z(q) => named("z", &[*q]),
+                Gate::S(q) => named("s", &[*q]),
+                Gate::Sdg(q) => named("s_adj", &[*q]),
+                Gate::Sx(q) => named("sx", &[*q]),
+                Gate::Sxdg(q) => named("sx_adj", &[*q]),
+                Gate::Cx(a, b) => named("cx", &[*a, *b]),
+                Gate::Cy(a, b) => named("cy", &[*a, *b]),
+                Gate::Cz(a, b) => named("cz", &[*a, *b]),
+                Gate::Swap(a, b) => named("swap", &[*a, *b]),
+                Gate::Rotation { generator, theta } => (
+                    generator.iter().map(|(_, op)| op.to_char()).collect(),
+                    generator.iter().map(|(q, _)| *q).collect(),
+                    Some(*theta),
+                ),
+                Gate::TransferMap { qubits, .. } => named("matrix", qubits),
+                Gate::PauliChannel { qubits, .. } => named("noise", qubits),
+                Gate::AmplitudeDamping { qubit, .. } => named("noise", &[*qubit]),
+            })
+            .collect()
+    }
+
+    /// The same circuit up to a global phase, with every Clifford gate before every
+    /// rotation.
+    ///
+    /// A Clifford gate goes in front of a rotation by changing its generator, so a rotation
+    /// between two ladders of CX gates becomes one rotation about a Pauli string on all the
+    /// qubits of the ladder, and the ladders undo each other. The rotations then act on the
+    /// observable as it is given, which is what `max_majorana_length` and `majorana_damping`
+    /// need. The circuit can have no noise channels.
+    ///
+    /// A rotation on one qubit by a multiple of pi/2 counts as a Clifford gate, and one by a
+    /// multiple of 2 pi is left out. So the rotations of the result depend on the angles:
+    /// give a circuit its angles before the rewrite, not after.
+    ///
+    /// The result has rotations of its own: an angle can have the other sign, and a rotation
+    /// that became Clifford gates is no rotation of it. A gradient, a surrogate or
+    /// `with_angles` on the result goes by these rotations, not by those of the circuit.
+    fn cliffords_first(&self) -> PyResult<Self> {
+        let gates =
+            pauliprop::cliffords_first(&self.gates, self.num_qubits).map_err(value_error)?;
+        Ok(Self {
+            num_qubits: self.num_qubits,
+            gates,
+        })
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "Circuit(num_qubits={}, gates={})",
@@ -895,10 +953,22 @@ fn run<const W: usize, C: Scalar>(
 /// - `max_freq`: more rotations that split the Pauli string on the way than this.
 /// - `max_sins`: more sine branches of rotations on the way than this.
 /// - `weight_damping=(gamma, threshold)`: `|coeff| * 10**(-gamma * weight) < threshold`.
+/// - `max_majorana_length`: the product of more Majorana operators than this.
+/// - `majorana_damping=(gamma, threshold)`: `|coeff| * 10**(-gamma * length) < threshold`.
 /// - `custom_truncation`: a function of the label and the coefficient that returns true.
 ///
 /// A Clifford gate changes no coefficient but its sign, so after one only `max_weight`,
 /// `weight_damping` and `custom_truncation` can drop a term.
+///
+/// The Majorana length of a Pauli string is the number of Majorana operators of a fermionic
+/// encoding whose product it is. `majoranas` lists the operators of the encoding, two for
+/// every qubit, each as a label with one character for every qubit; without it the encoding
+/// is Jordan-Wigner with mode `j` on qubit `j`, whose operators are `Z` on the qubits below
+/// `j` and `X` or `Y` on qubit `j`. The lengths are those of the strings in the basis of the
+/// observable: every Clifford gate of the circuit has to come before every other gate, and
+/// the two rules are not asked after a Clifford gate. `Circuit.cliffords_first` gives such a
+/// circuit; any other is refused with these rules. A gate given as a matrix counts as
+/// another gate, whatever its matrix: the rules are asked after it.
 ///
 /// With `max_terms` the sum never has more terms than that after a gate: of a sum that the
 /// other truncations leave larger, the `max_terms` terms with the largest coefficients in
@@ -919,6 +989,9 @@ fn run<const W: usize, C: Scalar>(
     max_freq=None,
     max_sins=None,
     weight_damping=None,
+    max_majorana_length=None,
+    majorana_damping=None,
+    majoranas=None,
     custom_truncation=None,
     max_terms=None,
     heisenberg=true,
@@ -935,13 +1008,16 @@ fn propagate(
     max_freq: Option<u32>,
     max_sins: Option<u32>,
     weight_damping: Option<(f64, f64)>,
+    max_majorana_length: Option<u32>,
+    majorana_damping: Option<(f64, f64)>,
+    majoranas: Option<Vec<String>>,
     custom_truncation: Option<Py<PyAny>>,
     max_terms: Option<usize>,
     heisenberg: bool,
     threads: Option<usize>,
 ) -> PyResult<PauliSum> {
     check_register(circuit, observable)?;
-    let truncation = truncation_of(
+    let mut truncation = truncation_of(
         max_weight,
         min_abs_coeff,
         min_rel_coeff,
@@ -949,6 +1025,49 @@ fn propagate(
         max_sins,
         weight_damping,
     )?;
+    if majorana_damping.is_some_and(|(gamma, threshold)| {
+        !gamma.is_finite() || threshold.is_nan() || threshold < 0.0
+    }) {
+        return Err(value_error(
+            "majorana_damping takes a finite damping rate and a threshold that is zero or positive",
+        ));
+    }
+    if max_majorana_length.is_some() || majorana_damping.is_some() {
+        // A Clifford gate changes the length of a string and is not asked about it, so a
+        // rotation before one would be asked about strings in another basis than the
+        // observable is given in.
+        let is_clifford = |gate: &Gate| {
+            !matches!(
+                gate,
+                Gate::Rotation { .. }
+                    | Gate::PauliChannel { .. }
+                    | Gate::AmplitudeDamping { .. }
+                    | Gate::TransferMap { .. }
+            )
+        };
+        let gates = &circuit.gates;
+        let others_from = gates.iter().position(|gate| !is_clifford(gate));
+        if others_from.is_some_and(|first| gates[first..].iter().any(is_clifford)) {
+            return Err(value_error(
+                "max_majorana_length and majorana_damping need every Clifford gate before every \
+                 other gate, because a Clifford gate changes the length of a string: use \
+                 circuit.cliffords_first()",
+            ));
+        }
+    }
+    if majoranas.is_some() && max_majorana_length.is_none() && majorana_damping.is_none() {
+        return Err(value_error(
+            "majoranas is the encoding for max_majorana_length and majorana_damping",
+        ));
+    }
+    truncation.max_majorana_length = max_majorana_length;
+    truncation.majorana_damping = majorana_damping.map(|(gamma, min_abs_coeff)| MajoranaDamping {
+        gamma,
+        min_abs_coeff,
+    });
+    truncation.majorana_encoding = majoranas
+        .map(|labels| encoding_of(&labels, observable.num_qubits()).map(Arc::new))
+        .transpose()?;
     check_callable(py, custom_truncation.as_ref())?;
     let picture = picture_of(heisenberg);
 
@@ -966,6 +1085,47 @@ fn propagate(
         }
     }))?;
     Ok(result)
+}
+
+/// The Pauli string of a label with one character for every qubit, qubit 0 first.
+fn string_of(label: &str, num_qubits: usize) -> PyResult<PauliString<8>> {
+    let qubits: Vec<usize> = (0..label.chars().count()).collect();
+    if qubits.len() != num_qubits {
+        return Err(value_error(format!(
+            "the label '{label}' has {} characters for {num_qubits} qubits",
+            qubits.len()
+        )));
+    }
+    if num_qubits > PauliString::<8>::CAPACITY {
+        return Err(value_error(format!("{num_qubits} qubits are too many")));
+    }
+    Ok(PauliString::from_ops(&parse_ops(label, &qubits)?))
+}
+
+/// The encoding whose Majorana operators have the given labels.
+fn encoding_of(labels: &[String], num_qubits: usize) -> PyResult<MajoranaEncoding> {
+    let operators: Vec<PauliString<8>> = labels
+        .iter()
+        .map(|label| string_of(label, num_qubits))
+        .collect::<PyResult<_>>()?;
+    MajoranaEncoding::from_operators(num_qubits, &operators).map_err(value_error)
+}
+
+/// The number of Majorana operators whose product is the Pauli string of the label up to
+/// a phase. The label has one character for every qubit, qubit 0 first.
+///
+/// `majoranas` lists the Majorana operators of the encoding the same way, two for every
+/// qubit; without it the encoding is Jordan-Wigner with mode `j` on qubit `j`, whose
+/// operators are `Z` on the qubits below `j` and `X` or `Y` on qubit `j`.
+#[pyfunction]
+#[pyo3(signature = (paulis, majoranas=None))]
+fn majorana_length(paulis: &str, majoranas: Option<Vec<String>>) -> PyResult<u32> {
+    let num_qubits = paulis.chars().count();
+    let string = string_of(paulis, num_qubits)?;
+    Ok(match majoranas {
+        Some(labels) => encoding_of(&labels, num_qubits)?.length(&string),
+        None => string.jordan_wigner_length(),
+    })
 }
 
 fn check_register(circuit: &Circuit, sum: &PauliSum) -> PyResult<()> {
@@ -1020,6 +1180,7 @@ fn truncation_of(
             gamma,
             min_abs_coeff,
         }),
+        ..Truncation::none()
     })
 }
 
@@ -1036,6 +1197,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PauliSum>()?;
     m.add_class::<Circuit>()?;
     m.add_function(wrap_pyfunction!(propagate, m)?)?;
+    m.add_function(wrap_pyfunction!(majorana_length, m)?)?;
     extras::register(m)?;
     Ok(())
 }

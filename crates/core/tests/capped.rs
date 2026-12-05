@@ -6,8 +6,8 @@ mod common;
 
 use common::*;
 use pauliprop::{
-    propagate_capped, propagate_with, reference, Coefficient, Complex64, Gate, PauliOp,
-    PauliString, PauliSum, Picture, Truncation, WeightDamping,
+    propagate_capped, propagate_with, reference, Coefficient, Complex64, Gate, MajoranaDamping,
+    PauliOp, PauliString, PauliSum, Picture, Truncation, WeightDamping,
 };
 use rand::{rngs::StdRng, Rng, SeedableRng};
 
@@ -123,17 +123,19 @@ fn written_out<const W: usize, C: Coefficient>(
     (sum.sorted_terms(), dropped, most)
 }
 
-fn truncations() -> Vec<Truncation> {
+/// The rules for a register of `register` qubits: the Majorana length of a string grows
+/// with the register, see `engines_agree.rs`.
+fn truncations(register: usize) -> Vec<Truncation> {
     let none = Truncation::none();
     vec![
-        none,
+        none.clone(),
         Truncation {
             max_weight: Some(3),
-            ..none
+            ..none.clone()
         },
         Truncation {
             min_abs_coeff: 1e-3,
-            ..none
+            ..none.clone()
         },
         Truncation {
             min_rel_coeff: Some(1e-2),
@@ -141,7 +143,15 @@ fn truncations() -> Vec<Truncation> {
                 gamma: 0.3,
                 min_abs_coeff: 1e-3,
             }),
-            ..none
+            ..none.clone()
+        },
+        Truncation {
+            max_majorana_length: Some(register as u32 + 1),
+            majorana_damping: Some(MajoranaDamping {
+                gamma: 1.0 / register as f64,
+                min_abs_coeff: 1e-3,
+            }),
+            ..none.clone()
         },
     ]
 }
@@ -155,11 +165,11 @@ fn sweep<const W: usize, C: Coefficient>(
 ) -> (usize, usize) {
     let mut rng = StdRng::seed_from_u64(seed);
     let (mut dropped, mut untouched) = (0, 0);
-    for round in 0..40 {
+    for round in 0..50 {
         let n = rng.gen_range(qubits.clone());
         let circuit: Vec<Gate> = (0..50).map(|_| any_gate(&mut rng, n)).collect();
         let sum = start::<W, C>(&mut rng, n, coeff);
-        let truncation = truncations()[round % 4];
+        let truncation = truncations(n)[round % 5].clone();
         for picture in [Picture::Heisenberg, Picture::Schrodinger] {
             for max_terms in [1, 7, 60, 400, 5000] {
                 let (expected, drops, _) =
@@ -208,7 +218,7 @@ fn a_number_of_terms_that_is_never_reached_changes_nothing() {
         let n = rng.gen_range(4..8);
         let circuit: Vec<Gate> = (0..80).map(|_| any_gate(&mut rng, n)).collect();
         let sum = start::<1, f64>(&mut rng, n, sign);
-        let truncation = truncations()[round % 4];
+        let truncation = truncations(n)[round % 5].clone();
         for picture in [Picture::Heisenberg, Picture::Schrodinger] {
             let mut plain = sum.clone();
             propagate_with(&circuit, &mut plain, &truncation, picture, None).unwrap();
@@ -316,11 +326,11 @@ fn what_cannot_be_done_is_rejected() {
     for counted in [
         Truncation {
             max_freq: Some(3),
-            ..none
+            ..none.clone()
         },
         Truncation {
             max_sins: Some(3),
-            ..none
+            ..none.clone()
         },
     ] {
         assert!(propagate_capped(&circuit, &mut sum, &counted, picture, None, 5).is_err());

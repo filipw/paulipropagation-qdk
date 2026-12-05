@@ -38,5 +38,6 @@ jobs:
           python -m venv .venv
           source .venv/bin/activate || source .venv/Scripts/activate
           python -m pip install maturin pytest numpy qdk stim
+          if [ "$RUNNER_OS" = "Linux" ]; then python -m pip install qdk-chemistry; fi
           maturin develop --release
           python -m pytest -q

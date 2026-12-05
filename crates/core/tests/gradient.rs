@@ -5,7 +5,9 @@
 mod common;
 
 use common::*;
-use pauliprop::{gradient, propagate, Gate, PauliOp, PauliSum, State, Truncation};
+use pauliprop::{
+    gradient, propagate, Error, Gate, MajoranaDamping, PauliOp, PauliSum, State, Truncation,
+};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use std::f64::consts::FRAC_PI_2;
 
@@ -228,7 +230,7 @@ fn circuits_that_cannot_be_undone_are_rejected() {
 
     let counted = Truncation {
         max_freq: Some(3),
-        ..none
+        ..none.clone()
     };
     assert!(gradient(
         std::slice::from_ref(&rotation),
@@ -239,7 +241,7 @@ fn circuits_that_cannot_be_undone_are_rejected() {
     .is_err());
     let counted = Truncation {
         max_sins: Some(3),
-        ..none
+        ..none.clone()
     };
     assert!(gradient(
         std::slice::from_ref(&rotation),
@@ -248,6 +250,31 @@ fn circuits_that_cannot_be_undone_are_rejected() {
         &State::Zero
     )
     .is_err());
+    for by_length in [
+        Truncation {
+            max_majorana_length: Some(4),
+            ..none.clone()
+        },
+        Truncation {
+            majorana_damping: Some(MajoranaDamping {
+                gamma: 0.1,
+                min_abs_coeff: 1e-6,
+            }),
+            ..none.clone()
+        },
+    ] {
+        assert_eq!(
+            gradient(
+                std::slice::from_ref(&rotation),
+                &observable,
+                &by_length,
+                &State::Zero
+            ),
+            Err(Error::Invalid(
+                "a gradient cannot be truncated by the Majorana length"
+            ))
+        );
+    }
     assert!(gradient(
         std::slice::from_ref(&rotation),
         &observable,
