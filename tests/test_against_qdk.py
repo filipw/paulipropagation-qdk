@@ -200,6 +200,44 @@ def test_gate_after_a_measurement_is_rejected():
         pp.circuit_from_qir("\n".join(lines))
 
 
+def test_measurement_after_a_reset_is_rejected():
+    """The circuit gives the state before the measurements and resets, which is not the
+    one a qubit is measured in after its reset. The QDK compiles a reset to a fresh qubit;
+    a program that resets in place is rejected."""
+    qsharp.init(target_profile=qsharp.TargetProfile.Base)
+    qsharp.eval("operation Reused() : Result { use q = Qubit(); X(q); Reset(q); MResetZ(q) }")
+    qir = str(qsharp.compile("Reused()"))
+    circuit = pp.circuit_from_qir(qir)
+    assert circuit.num_qubits == 2
+    assert len(circuit) == 1
+
+    lines = qir.splitlines()
+    measurement = next(
+        i for i, line in enumerate(lines) if "call" in line and "__quantum__qis__m" in line
+    )
+    lines[measurement] = lines[measurement].replace("inttoptr (i64 1 to %Qubit*)", "null")
+    lines.insert(measurement, "  call void @__quantum__qis__reset__body(%Qubit* null)")
+    lines.append("declare void @__quantum__qis__reset__body(%Qubit*)")
+    with pytest.raises(ValueError, match="after it was reset"):
+        pp.circuit_from_qir("\n".join(lines))
+
+
+def test_readout_noise_is_rejected():
+    """Readout noise flips the results a program records, which an expectation value on
+    the state before the measurements does not include."""
+    lines = compile_to_qir(circuit_source(["Rx(1.0, qs[0]);"]), 1).splitlines()
+    measurement = next(
+        i for i, line in enumerate(lines) if "call" in line and "__quantum__qis__m" in line
+    )
+    lines.insert(
+        measurement + 1,
+        "  call void @__quantum__rt__readout_noise(double 0.3, double 0.1, %Result* null)",
+    )
+    lines.append("declare void @__quantum__rt__readout_noise(double, double, %Result*)")
+    with pytest.raises(ValueError, match="readout noise is not supported"):
+        pp.circuit_from_qir("\n".join(lines))
+
+
 def test_measurement_that_the_qdk_defers_reads_as_a_wider_circuit():
     """For the base profile the QDK moves a mid-circuit measurement to the end.
 

@@ -132,7 +132,7 @@ circuit.pauli_channel([q0, q1], [("XZ", 0.01)])
 ```
 
 Of a `NoiseConfig`, the Pauli errors of every gate are used. Qubit loss is rejected, and noise
-on the trailing measurements is dropped.
+on the trailing measurements is dropped. A QIR program with readout noise is rejected.
 
 ### States
 
@@ -272,8 +272,9 @@ circuit = pp.circuit_from_qir(str(qir))
 
 ### QIR and qubit numbering
 
-- A QIR program is one unitary circuit, optionally followed by measurements. Branching on
-  measurement results is rejected.
+- A QIR program is one unitary circuit, optionally followed by measurements and resets, which
+  are dropped. Branching on measurement results and a measurement of a qubit after its reset
+  are rejected.
 - Observables refer to the qubits of the QIR program. These are the qubits of the Q# register
   in allocation order, or of the OpenQASM registers in the order of their declarations, as
   long as the program measures only at the end.
