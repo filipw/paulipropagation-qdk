@@ -9,7 +9,7 @@ authors:
   - given-names: Filip
     family-names: Wojcieszyn
     orcid: https://orcid.org/0000-0002-5557-7160
-version: 0.1.1
+version: 0.1.2
 date-released: 2026-11-17
 license: Apache-2.0
 repository-code: https://github.com/filipw/paulipropagation-qdk
