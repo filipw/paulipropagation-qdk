@@ -310,6 +310,11 @@ of exhausting the machine.
 
 ## Citing
 
+The package is described in a paper:
+
+> F. Wojcieszyn, *paulipropagation-qdk: Pauli propagation library for Q#, QIR and OpenQASM
+> programs* (2026), [doi:10.5281/zenodo.24986570](https://doi.org/10.5281/zenodo.24986570).
+
 [CITATION.cff](https://github.com/filipw/paulipropagation-qdk/blob/main/CITATION.cff) has the
 citation; on GitHub, "Cite this repository" gives it as BibTeX.
 
