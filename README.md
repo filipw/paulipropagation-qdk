@@ -148,9 +148,9 @@ circuit.pauli_channel([q0, q1], [("XZ", 0.01)])
 ```
 
 Of a `NoiseConfig`, the Pauli errors of every gate are used. Qubit loss is rejected, and noise
-on the trailing measurements is dropped. A Toffoli gate takes the errors of the h, t and cz
-gates that the QDK simulators decompose it into; like them, the reader does not read the table
-of `ccx`.
+on the trailing measurements is dropped. A QIR program with readout noise is rejected. A
+Toffoli gate takes the errors of the h, t and cz gates that the QDK simulators decompose it
+into; like them, the reader does not read the table of `ccx`.
 
 ### States
 
@@ -290,8 +290,9 @@ circuit = pp.circuit_from_qir(str(qir))
 
 ### QIR and qubit numbering
 
-- A QIR program is one unitary circuit, optionally followed by measurements. Branching on
-  measurement results is rejected.
+- A QIR program is one unitary circuit, optionally followed by measurements and resets, which
+  are dropped. Branching on measurement results and a measurement of a qubit after its reset
+  are rejected.
 - Observables refer to the qubits of the QIR program. These are the qubits of the Q# register
   in allocation order, or of the OpenQASM registers in the order of their declarations, as
   long as the program measures only at the end. The QDK compiles a gate after a measurement
@@ -329,6 +330,11 @@ is installed: `uv pip install qdk-chemistry`.
 | [docs/comparison.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/comparison.md) | comparison with PauliPropagation.jl, Qiskit pauli-prop, cuPauliProp, monoprop and propaq: features and timings |
 
 ## Citing
+
+The package is described in a paper:
+
+> F. Wojcieszyn, *paulipropagation-qdk: Pauli propagation library for Q#, QIR and OpenQASM
+> programs* (2026), [doi:10.5281/zenodo.24986570](https://doi.org/10.5281/zenodo.24986570).
 
 [CITATION.cff](https://github.com/filipw/paulipropagation-qdk/blob/main/CITATION.cff) has the
 citation; on GitHub, "Cite this repository" gives it as BibTeX.

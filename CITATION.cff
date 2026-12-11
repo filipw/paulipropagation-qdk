@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: If you use this software, please cite it as below.
+message: If you use this software, please cite the paper below.
 type: software
 title: "paulipropagation-qdk: Pauli propagation for circuits compiled with the Microsoft Quantum Development Kit"
 abstract: >-
@@ -9,8 +9,8 @@ authors:
   - given-names: Filip
     family-names: Wojcieszyn
     orcid: https://orcid.org/0000-0002-5557-7160
-version: 0.1.1
-date-released: 2026-11-17
+version: 0.2.0
+date-released: 2026-12-08
 license: Apache-2.0
 repository-code: https://github.com/filipw/paulipropagation-qdk
 repository-artifact: https://pypi.org/project/paulipropagation-qdk/
@@ -22,3 +22,17 @@ keywords:
   - OpenQASM
   - QIR
   - simulation
+preferred-citation:
+  type: generic
+  title: "paulipropagation-qdk: Pauli propagation library for Q#, QIR and OpenQASM programs"
+  authors:
+    - given-names: Filip
+      family-names: Wojcieszyn
+      orcid: https://orcid.org/0000-0002-5557-7160
+  year: 2026
+  month: 12
+  publisher:
+    name: Zenodo
+  doi: 10.5281/zenodo.24986570
+  url: https://doi.org/10.5281/zenodo.24986570
+  notes: Preprint
