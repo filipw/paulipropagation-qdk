@@ -143,7 +143,7 @@ Notes for repeating it:
 ## Coverage
 
 Lines of the two crates that the two test suites run, measured with `cargo llvm-cov` on
-instrumented release builds: 126 Rust tests and 543 Python tests. The estimator for
+instrumented release builds: 126 Rust tests and 545 Python tests. The estimator for
 QDK/Chemistry is Python, and its tests are not among them.
 
 | Crate | Lines | Run | Functions | Run |

@@ -195,10 +195,12 @@ def test_a_trotter_circuit_has_one_energy_in_every_encoding(molecules):
     occupied = [0, 1, 4, 5]  # the two lowest orbitals of each spin, one spin after the other
     dt = 0.2
     in_jordan_wigner = molecule.qubit_hamiltonian()
-    terms = [
+    # In the order of the labels: a Trotter step depends on the order of its terms, and the
+    # mapper lists them in an order of its own.
+    terms = sorted(
         (text[::-1], float(np.real(coefficient)))
         for text, coefficient in zip(in_jordan_wigner.pauli_strings, in_jordan_wigner.coefficients, strict=True)
-    ]
+    )
     assert len(terms) == 185
 
     state = np.zeros(2**n, dtype=complex)
@@ -399,10 +401,11 @@ def test_interleaved_modes_have_two_readings(molecules):
 
     energies = {}
     for name, hamiltonian in [("in place", in_place), ("moved", moved)]:
-        terms = [
+        # In the order of the labels, whatever order the mapper lists the terms in.
+        terms = sorted(
             (text[::-1], float(np.real(coefficient)))
             for text, coefficient in zip(hamiltonian.pauli_strings, hamiltonian.coefficients, strict=True)
-        ]
+        )
         lengths = {jordan_wigner_length(text) for text, _ in terms}
         assert (lengths == {0, 2, 4}) == (name == "in place")
         lines = ["OPENQASM 3.0;", 'include "stdgates.inc";', f"qubit[{n}] q;"]
@@ -540,14 +543,22 @@ def test_a_cap_follows_the_order_of_the_modes(molecules):
     energies, circuits = {}, {}
     for order, hamiltonian in [("blocked", blocked), ("interleaved", interleaved)]:
         occupied = [0, 1, 4, 5] if order == "blocked" else [moved(q) for q in [0, 1, 4, 5]]
-        terms = [
-            (text[::-1], float(np.real(coefficient)))
-            for text, coefficient in zip(hamiltonian.pauli_strings, hamiltonian.coefficients, strict=True)
-        ]
 
-        def length(text: str, order=order) -> int:
-            return jordan_wigner_length(text if order == "blocked" else "".join(text[moved(q)] for q in range(n)))
+        def as_blocked(text: str, order=order) -> str:
+            return text if order == "blocked" else "".join(text[moved(q)] for q in range(n))
 
+        def length(text: str) -> int:
+            return jordan_wigner_length(as_blocked(text))
+
+        # Both in the order of the blocked labels, so that the two steps are one circuit
+        # whatever order the mapper lists the terms in.
+        terms = sorted(
+            (
+                (text[::-1], float(np.real(coefficient)))
+                for text, coefficient in zip(hamiltonian.pauli_strings, hamiltonian.coefficients, strict=True)
+            ),
+            key=lambda term: as_blocked(term[0]),
+        )
         assert {length(text) for text, _ in terms} == {0, 2, 4}
         lines = ["OPENQASM 3.0;", 'include "stdgates.inc";', f"qubit[{n}] q;"]
         lines += [f"x q[{q}];" for q in occupied]
@@ -563,7 +574,7 @@ def test_a_cap_follows_the_order_of_the_modes(molecules):
         energies[order, -1] = estimate(circuit, hamiltonian, min_abs_coeff=0.0).energy_expectation_value
         for cap in [4, 6]:
             evolved = reference_propagate(
-                n, layers, thetas, dict(terms), after_rotations=lambda text, _, cap=cap: length(text) > cap
+                n, layers, thetas, dict(terms), after_rotations=lambda text, _, cap=cap, length=length: length(text) > cap
             )
             reference = sum(
                 coefficient * (-1) ** sum(text[q] == "Z" for q in occupied)
