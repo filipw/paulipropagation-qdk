@@ -8,11 +8,12 @@ mod common;
 
 use common::*;
 use pauliprop::{
-    propagate, propagate_with, Gate, PauliOp, PauliString, PauliSum, Picture, Truncation,
-    WeightDamping,
+    propagate, propagate_with, Gate, MajoranaDamping, MajoranaEncoding, PauliOp, PauliString,
+    PauliSum, Picture, Truncation, WeightDamping,
 };
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 struct Term {
@@ -22,6 +23,9 @@ struct Term {
 }
 
 type Reference = BTreeMap<Vec<PauliOp>, Term>;
+
+/// The Majorana length of every Pauli string, from the products of the operators.
+type Lengths = BTreeMap<Vec<PauliOp>, u32>;
 
 /// `a b = i^k c` for single-qubit Pauli operators, as `(c, k)`.
 fn product(a: PauliOp, b: PauliOp) -> (PauliOp, u8) {
@@ -85,7 +89,7 @@ fn rotate(sum: &Reference, generator: &[PauliOp], theta: f64) -> Reference {
     next
 }
 
-fn truncate(sum: &mut Reference, truncation: &Truncation) {
+fn truncate(sum: &mut Reference, truncation: &Truncation, lengths: Option<&Lengths>) {
     let largest = sum.values().map(|t| t.coeff.abs()).fold(0.0, f64::max);
     let min_abs = match truncation.min_rel_coeff {
         Some(min_rel) => (min_rel * largest).max(truncation.min_abs_coeff),
@@ -96,11 +100,21 @@ fn truncate(sum: &mut Reference, truncation: &Truncation) {
         let damped_away = truncation.weight_damping.is_some_and(|damping| {
             term.coeff.abs() * 10f64.powf(-damping.gamma * f64::from(w)) < damping.min_abs_coeff
         });
+        let length = lengths.map(|lengths| lengths[ops]);
+        let too_long = truncation
+            .max_majorana_length
+            .is_some_and(|max| length.unwrap() > max);
+        let long_and_small = truncation.majorana_damping.is_some_and(|damping| {
+            term.coeff.abs() * 10f64.powf(-damping.gamma * f64::from(length.unwrap()))
+                < damping.min_abs_coeff
+        });
         !(term.coeff.abs() < min_abs
             || truncation.max_weight.is_some_and(|max| w > max)
             || truncation.max_freq.is_some_and(|max| term.freq > max)
             || truncation.max_sins.is_some_and(|max| term.sins > max)
-            || damped_away)
+            || damped_away
+            || too_long
+            || long_and_small)
     });
 }
 
@@ -138,6 +152,18 @@ fn random_rotations(rng: &mut StdRng, n: usize, count: usize) -> Vec<Gate> {
 
 /// Propagates `Z` on qubit 2 and a second term through the circuit both ways and compares.
 fn assert_matches_reference(circuit: &[Gate], n: usize, truncation: &Truncation, what: &str) {
+    assert_matches_reference_with(circuit, n, truncation, None, what);
+}
+
+/// The same with the Majorana lengths of the encoding of the rules, and the number of
+/// terms that are left.
+fn assert_matches_reference_with(
+    circuit: &[Gate],
+    n: usize,
+    truncation: &Truncation,
+    lengths: Option<&Lengths>,
+    what: &str,
+) -> usize {
     let start = [
         (vec![(2, PauliOp::Z)], 1.0),
         (vec![(0, PauliOp::X), (3, PauliOp::Y)], -0.4),
@@ -163,7 +189,7 @@ fn assert_matches_reference(circuit: &[Gate], n: usize, truncation: &Truncation,
     for gate in circuit.iter().rev() {
         let (generator, theta) = dense_generator(gate, n);
         reference = rotate(&reference, &generator, theta);
-        truncate(&mut reference, truncation);
+        truncate(&mut reference, truncation, lengths);
     }
 
     assert_eq!(sum.len(), reference.len(), "{what}: number of terms");
@@ -175,6 +201,103 @@ fn assert_matches_reference(circuit: &[Gate], n: usize, truncation: &Truncation,
             term.coeff
         );
     }
+    sum.len()
+}
+
+fn string(ops: &[PauliOp]) -> PauliString<1> {
+    PauliString::from_ops(&sparse(ops))
+}
+
+#[test]
+fn truncations_by_majorana_length_match_the_reference() {
+    let n = 5;
+    let mut rng = StdRng::seed_from_u64(56);
+    let in_order: Vec<usize> = (0..n).collect();
+    let mut order = in_order.clone();
+    order.shuffle(&mut rng);
+    // Jordan-Wigner on the qubits in another order, and the same conjugated by H on qubit 1
+    // and by CX from qubit 3 to qubit 0, sign left out.
+    let mixed: Vec<Vec<PauliOp>> = jordan_wigner_operators(&order)
+        .iter()
+        .map(|ops| {
+            let mut bits: Vec<(bool, bool)> = ops.iter().map(|op| op.bits()).collect();
+            bits[1] = (bits[1].1, bits[1].0);
+            bits[0].0 ^= bits[3].0;
+            bits[3].1 ^= bits[0].1;
+            bits.into_iter()
+                .map(|(x, z)| PauliOp::from_bits(x, z))
+                .collect()
+        })
+        .collect();
+    let encodings = [
+        ("Jordan-Wigner", jordan_wigner_operators(&in_order), true),
+        ("Jordan-Wigner", jordan_wigner_operators(&in_order), false),
+        ("another order", jordan_wigner_operators(&order), false),
+        ("mixed", mixed, false),
+    ];
+
+    let mut kept = [0usize; 2];
+    for (name, operators, by_default) in encodings {
+        let lengths = majorana_lengths(&operators);
+        let encoding = if by_default {
+            None
+        } else {
+            let strings: Vec<PauliString<1>> = operators.iter().map(|ops| string(ops)).collect();
+            Some(Arc::new(
+                MajoranaEncoding::from_operators(n, &strings).unwrap(),
+            ))
+        };
+        for trial in 0..4 {
+            let circuit = random_rotations(&mut rng, n, 30);
+            let none = Truncation {
+                majorana_encoding: encoding.clone(),
+                ..Truncation::none()
+            };
+            let rules = [
+                Truncation {
+                    max_majorana_length: Some(2),
+                    ..none.clone()
+                },
+                Truncation {
+                    max_majorana_length: Some(4),
+                    ..none.clone()
+                },
+                Truncation {
+                    max_majorana_length: Some(7),
+                    min_abs_coeff: 1e-4,
+                    ..none.clone()
+                },
+                Truncation {
+                    majorana_damping: Some(MajoranaDamping {
+                        gamma: 0.3,
+                        min_abs_coeff: 1e-3,
+                    }),
+                    ..none.clone()
+                },
+                Truncation {
+                    majorana_damping: Some(MajoranaDamping {
+                        gamma: 0.1,
+                        min_abs_coeff: 1e-2,
+                    }),
+                    max_majorana_length: Some(6),
+                    max_weight: Some(4),
+                    min_rel_coeff: Some(1e-3),
+                    max_sins: Some(5),
+                    ..none.clone()
+                },
+            ];
+            let all = assert_matches_reference_with(&circuit, n, &none, Some(&lengths), "no rule");
+            for (index, truncation) in rules.iter().enumerate() {
+                let what = format!("{name}, trial {trial}, rule {index}");
+                let left =
+                    assert_matches_reference_with(&circuit, n, truncation, Some(&lengths), &what);
+                kept[0] += left;
+                kept[1] += all;
+                assert!(left < all, "{what}: the rule dropped no term");
+            }
+        }
+    }
+    assert!(kept[0] > kept[1] / 20, "{kept:?}");
 }
 
 #[test]
@@ -475,4 +598,76 @@ fn no_sine_branches_leave_the_cosine_path() {
     assert_eq!(sum.len(), 1);
     assert!((sum.coeff(&start) - expected).abs() < 1e-14);
     assert!(expected.abs() < 0.999);
+}
+
+#[test]
+fn a_clifford_gate_does_not_ask_the_rules_on_the_majorana_length() {
+    // X on qubit 2 is the product of five Majorana operators, Z on qubit 2 of two.
+    let far = PauliString::<1>::from_ops(&[(2, PauliOp::X)]);
+    let near = PauliString::<1>::from_ops(&[(2, PauliOp::Z)]);
+    assert_eq!(far.jordan_wigner_length(), 5);
+    assert_eq!(near.jordan_wigner_length(), 2);
+    let start = |string: PauliString<1>| {
+        let mut sum = PauliSum::<1>::new(4).unwrap();
+        sum.add_string(string, 0.05);
+        sum
+    };
+    let capped = Truncation {
+        max_majorana_length: Some(3),
+        ..Truncation::none()
+    };
+    let damped = Truncation {
+        majorana_damping: Some(MajoranaDamping {
+            gamma: 1.0,
+            min_abs_coeff: 1e-5,
+        }),
+        ..Truncation::none()
+    };
+
+    for truncation in [&capped, &damped] {
+        // A string that is too long stays through Clifford gates, whether they move it or not.
+        for gate in [Gate::Z(2), Gate::H(0), Gate::H(2), Gate::Cx(2, 3)] {
+            let mut sum = start(far);
+            propagate(&[gate], &mut sum, truncation).unwrap();
+            assert_eq!(sum.len(), 1);
+        }
+        // A gate of another kind drops it, also where it leaves the string as it is.
+        for gate in [Gate::rz(0.3, 0), Gate::depolarizing(0.1, 3).unwrap()] {
+            let mut sum = start(far);
+            propagate(&[gate], &mut sum, truncation).unwrap();
+            assert_eq!(sum.len(), 0);
+        }
+
+        // H makes the short string long. The rotation before it in the propagation has
+        // checked the short one, and the rotation after it finds the long one.
+        let rotation = Gate::rz(0.3, 0);
+        let mut sum = start(near);
+        propagate(&[Gate::H(2), rotation.clone()], &mut sum, truncation).unwrap();
+        assert_eq!(sum.sorted_terms(), vec![(far, 0.05)]);
+        let mut sum = start(near);
+        propagate(
+            &[rotation.clone(), Gate::H(2), rotation.clone()],
+            &mut sum,
+            truncation,
+        )
+        .unwrap();
+        assert_eq!(sum.len(), 0);
+        // And H makes the long string short before any gate asks.
+        let mut sum = start(far);
+        propagate(&[rotation, Gate::H(2)], &mut sum, truncation).unwrap();
+        assert_eq!(sum.sorted_terms(), vec![(near, 0.05)]);
+    }
+
+    // With a rule on the weight a Clifford gate truncates, and still not by the length.
+    let both = Truncation {
+        max_weight: Some(1),
+        max_majorana_length: Some(3),
+        ..Truncation::none()
+    };
+    let mut sum = start(far);
+    propagate(&[Gate::H(0)], &mut sum, &both).unwrap();
+    assert_eq!(sum.len(), 1);
+    let mut sum = start(far);
+    propagate(&[Gate::Cx(2, 3)], &mut sum, &both).unwrap();
+    assert_eq!(sum.len(), 0);
 }

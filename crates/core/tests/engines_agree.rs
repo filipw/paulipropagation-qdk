@@ -9,10 +9,11 @@ mod common;
 
 use common::*;
 use pauliprop::{
-    propagate_in_zones, reference, Coefficient, Complex64, CustomTruncation, Gate, PauliOp,
-    PauliString, PauliSum, Picture, Truncation, WeightDamping, Zones,
+    propagate_in_zones, reference, Coefficient, Complex64, CustomTruncation, Gate, MajoranaDamping,
+    MajoranaEncoding, PauliOp, PauliString, PauliSum, Picture, Truncation, WeightDamping, Zones,
 };
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+use std::sync::Arc;
 
 /// Layouts from a single zone to more zones than terms.
 const LAYOUTS: [Zones; 5] = [
@@ -170,30 +171,50 @@ fn complex(rng: &mut StdRng) -> Complex64 {
     Complex64::new(real(rng), real(rng))
 }
 
-fn truncations() -> Vec<(&'static str, Truncation)> {
+/// The Jordan-Wigner encoding with the modes on the qubits in a shuffled order.
+fn shuffled_jordan_wigner(register: usize) -> MajoranaEncoding {
+    let mut order: Vec<usize> = (0..register).collect();
+    order.shuffle(&mut StdRng::seed_from_u64(register as u64));
+    let mut operators: Vec<PauliString<8>> = Vec::new();
+    for mode in 0..register {
+        for end in [PauliOp::X, PauliOp::Y] {
+            let mut ops: Vec<(usize, PauliOp)> =
+                order[..mode].iter().map(|&q| (q, PauliOp::Z)).collect();
+            ops.push((order[mode], end));
+            operators.push(PauliString::from_ops(&ops));
+        }
+    }
+    MajoranaEncoding::from_operators(register, &operators).unwrap()
+}
+
+/// The rules for a register of `register` qubits. A string on a few qubits that lie far
+/// apart is the product of about as many Majorana operators as there are qubits between
+/// them, so the rules on the Majorana length are set by the size of the register.
+fn truncations(register: usize) -> Vec<(&'static str, Truncation)> {
     let none = Truncation::none();
+    let length = register as u32;
     vec![
-        ("none", none),
+        ("none", none.clone()),
         ("default", Truncation::default()),
         (
             "max_weight",
             Truncation {
                 max_weight: Some(3),
-                ..none
+                ..none.clone()
             },
         ),
         (
             "min_abs_coeff",
             Truncation {
                 min_abs_coeff: 1e-3,
-                ..none
+                ..none.clone()
             },
         ),
         (
             "min_rel_coeff",
             Truncation {
                 min_rel_coeff: Some(1e-2),
-                ..none
+                ..none.clone()
             },
         ),
         (
@@ -202,21 +223,21 @@ fn truncations() -> Vec<(&'static str, Truncation)> {
                 min_rel_coeff: Some(1e-3),
                 max_weight: Some(3),
                 min_abs_coeff: 1e-6,
-                ..none
+                ..none.clone()
             },
         ),
         (
             "max_freq",
             Truncation {
                 max_freq: Some(5),
-                ..none
+                ..none.clone()
             },
         ),
         (
             "max_sins",
             Truncation {
                 max_sins: Some(2),
-                ..none
+                ..none.clone()
             },
         ),
         (
@@ -226,7 +247,7 @@ fn truncations() -> Vec<(&'static str, Truncation)> {
                     gamma: 0.4,
                     min_abs_coeff: 1e-3,
                 }),
-                ..none
+                ..none.clone()
             },
         ),
         (
@@ -241,6 +262,48 @@ fn truncations() -> Vec<(&'static str, Truncation)> {
                     gamma: 0.1,
                     min_abs_coeff: 1e-5,
                 }),
+                max_majorana_length: Some(length + 2),
+                majorana_damping: Some(MajoranaDamping {
+                    gamma: 0.5 / f64::from(length),
+                    min_abs_coeff: 1e-5,
+                }),
+                majorana_encoding: None,
+            },
+        ),
+        (
+            "max_majorana_length",
+            Truncation {
+                max_majorana_length: Some(length),
+                ..none.clone()
+            },
+        ),
+        (
+            "majorana_damping",
+            Truncation {
+                majorana_damping: Some(MajoranaDamping {
+                    gamma: 1.5 / f64::from(length),
+                    min_abs_coeff: 1e-3,
+                }),
+                ..none.clone()
+            },
+        ),
+        (
+            "max_majorana_length in a shuffled encoding",
+            Truncation {
+                max_majorana_length: Some(length),
+                majorana_encoding: Some(Arc::new(shuffled_jordan_wigner(register))),
+                ..none.clone()
+            },
+        ),
+        (
+            "majorana_damping in a shuffled encoding",
+            Truncation {
+                majorana_damping: Some(MajoranaDamping {
+                    gamma: 1.5 / f64::from(length),
+                    min_abs_coeff: 1e-3,
+                }),
+                majorana_encoding: Some(Arc::new(shuffled_jordan_wigner(register))),
+                ..none
             },
         ),
     ]
@@ -349,10 +412,13 @@ fn sweep_over<const W: usize, C: Coefficient>(
     cases: &[(Vec<Gate>, PauliSum<W, C>)],
     always: &Truncation,
 ) -> Vec<(&'static str, usize)> {
-    let mut totals: Vec<(&'static str, usize)> =
-        truncations().iter().map(|(name, _)| (*name, 0)).collect();
+    let register = cases[0].1.num_qubits();
+    let mut totals: Vec<(&'static str, usize)> = truncations(register)
+        .iter()
+        .map(|(name, _)| (*name, 0))
+        .collect();
     for (index, (circuit, start)) in cases.iter().enumerate() {
-        for (total, (name, truncation)) in totals.iter_mut().zip(truncations()) {
+        for (total, (name, truncation)) in totals.iter_mut().zip(truncations(register)) {
             // The rules of `always` bound the sum where the register is too wide to go
             // without.
             let truncation = Truncation {
@@ -462,7 +528,7 @@ fn clifford_gates_on_a_sum_that_no_gate_has_truncated() {
     // read the Pauli string, to the terms it moves and to those it leaves where they are.
     let mut rng = StdRng::seed_from_u64(9);
     let n = 6;
-    let mut totals: Vec<(&'static str, bool, usize)> = truncations()
+    let mut totals: Vec<(&'static str, bool, usize)> = truncations(n)
         .iter()
         .map(|(name, rules)| {
             let reads = rules.max_weight.is_some() || rules.weight_damping.is_some();
@@ -490,7 +556,7 @@ fn clifford_gates_on_a_sum_that_no_gate_has_truncated() {
         }
         let rule = |string: &PauliString<1>, coeff: f64| string.weight() > 2 && coeff.abs() < 0.05;
         for picture in [Picture::Heisenberg, Picture::Schrodinger] {
-            for (total, (name, truncation)) in totals.iter_mut().zip(truncations()) {
+            for (total, (name, truncation)) in totals.iter_mut().zip(truncations(n)) {
                 let what = format!("Clifford circuit {index}, {name}, {picture:?}");
                 total.2 += agreed_terms(&circuit, &start, &truncation, picture, None, &what).len();
             }
@@ -528,11 +594,11 @@ fn a_gate_away_from_a_sum_that_no_gate_has_truncated() {
     let none = Truncation::none();
     let light = Truncation {
         max_weight: Some(3),
-        ..none
+        ..none.clone()
     };
     let large = Truncation {
         min_abs_coeff: 0.05,
-        ..none
+        ..none.clone()
     };
     // Per kind of gate: how many, and the terms left by no rule, by weight, by size, by the
     // custom rule.
@@ -564,7 +630,7 @@ fn a_gate_away_from_a_sum_that_no_gate_has_truncated() {
             totals[kind][2] += left(&light, None);
             totals[kind][3] += left(&large, None);
             totals[kind][4] += left(&none, Some(&rule));
-            for (name, truncation) in truncations() {
+            for (name, truncation) in truncations(register) {
                 let what = format!("{what}, {name}");
                 agreed_terms(&circuit, &start, &truncation, picture, None, &what);
             }

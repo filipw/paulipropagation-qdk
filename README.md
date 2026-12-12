@@ -30,6 +30,7 @@ the processor has to support x86-64-v2 (SSE4.2 and POPCNT: Intel from 2009, AMD 
 
 ```bash
 pip install paulipropagation-qdk
+pip install "paulipropagation-qdk[chemistry]"    # with QDK/Chemistry
 ```
 
 From source, with Rust:
@@ -70,6 +71,7 @@ print(len(evolved), evolved.overlap_with_zero())
 | --- | --- | --- |
 | `samples/pauli_propagation.ipynb` | Q# | 100 qubits, truncation, noise, gradients, an error estimate, a surrogate |
 | `samples/pauli_propagation_openqasm.ipynb` | OpenQASM 2 and 3 | 100 qubits, truncation, noise, gates that the QDK decomposes, input parameters |
+| `samples/pauli_propagation_chemistry.ipynb` | QDK/Chemistry | energies of molecules without sampling, truncation by Majorana length, a hydrogen chain on 40 qubits |
 
 ## Features
 
@@ -81,7 +83,8 @@ print(len(evolved), evolved.overlap_with_zero())
 | Pauli sums | real or complex coefficients, up to 512 qubits; sums, products, commutators |
 | Pictures | observables backwards, states forwards |
 | Expectation values | in the zero, plus, computational basis and maximally mixed states, or a state given as a Pauli sum |
-| Truncation | eight rules, see [below](#truncation) |
+| Truncation | ten rules, see [below](#truncation) |
+| Fermions | truncation by Majorana length in the Jordan-Wigner or any other encoding of n modes on n qubits; an expectation estimator for QDK/Chemistry |
 | Gradients | all angles in one backward and one forward pass |
 | Surrogates | propagate once, evaluate at any angles |
 | Sampling | resampling, propagation with resampling, single random paths |
@@ -103,15 +106,28 @@ A sum is truncated after every gate.
 | `max_freq` | more rotations than this split the Pauli string on its way |
 | `max_sins` | it took more sine branches of rotations than this |
 | `weight_damping=(gamma, threshold)` | `abs(coeff) * 10**(-gamma * weight) < threshold` |
+| `max_majorana_length` | it is a product of more Majorana operators than this |
+| `majorana_damping=(gamma, threshold)` | `abs(coeff) * 10**(-gamma * length) < threshold` |
 | `custom_truncation` | this function of the label and the coefficient returns true |
 | `max_terms` | the sum has more terms than this and the term is not among the largest |
 
-- A Clifford gate changes only signs, so after one only `max_weight`, `weight_damping` and
-  `custom_truncation` drop anything.
+- After a Clifford gate only `max_weight`, `weight_damping` and `custom_truncation` are asked.
+  It changes no coefficient but its sign, and the two rules on the Majorana length are kept
+  for the other gates.
 - `max_terms` bounds memory and time whatever the circuit does. It cannot be combined with
   `max_freq` or `max_sins`.
+- `max_majorana_length` and `majorana_damping` are for fermionic circuits, in `propagate` and
+  `expectation`: see [docs/fermions.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/fermions.md).
 - Truncated results are approximations without an error bound for a given circuit. Check
   convergence by tightening the truncation; `estimate_mse` gives the average error over angles.
+
+### Fermionic circuits
+
+`max_majorana_length` and `majorana_damping` truncate by the number of Majorana operators in
+a term, which stays small for a fermionic operator in any encoding. With
+[QDK/Chemistry](https://github.com/microsoft/qdk-chemistry) installed, the package adds the
+expectation estimator `pauli_propagation`. Both are described in
+[docs/fermions.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/fermions.md).
 
 ### Noise
 
@@ -132,7 +148,9 @@ circuit.pauli_channel([q0, q1], [("XZ", 0.01)])
 ```
 
 Of a `NoiseConfig`, the Pauli errors of every gate are used. Qubit loss is rejected, and noise
-on the trailing measurements is dropped. A QIR program with readout noise is rejected.
+on the trailing measurements is dropped. A QIR program with readout noise is rejected. A
+Toffoli gate takes the errors of the h, t and cz gates that the QDK simulators decompose it
+into; like them, the reader does not read the table of `ccx`.
 
 ### States
 
@@ -277,7 +295,8 @@ circuit = pp.circuit_from_qir(str(qir))
   are rejected.
 - Observables refer to the qubits of the QIR program. These are the qubits of the Q# register
   in allocation order, or of the OpenQASM registers in the order of their declarations, as
-  long as the program measures only at the end.
+  long as the program measures only at the end. The QDK compiles a gate after a measurement
+  or a reset onto another qubit.
 
 ## How it works
 
@@ -299,14 +318,16 @@ pytest
 ```
 
 Both suites cap their own memory, so a propagation that fails to truncate ends the run instead
-of exhausting the machine.
+of exhausting the machine. The tests of the QDK/Chemistry estimator run where `qdk-chemistry`
+is installed: `uv pip install qdk-chemistry`.
 
 ## Documentation
 
 | | |
 | --- | --- |
 | [docs/verification.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/verification.md) | what the results are checked against, and the runs that were made |
-| [docs/comparison.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/comparison.md) | comparison with PauliPropagation.jl, Qiskit pauli-prop, cuPauliProp and monoprop: features and timings |
+| [docs/fermions.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/fermions.md) | truncation by Majorana length for fermionic circuits, and the expectation estimator for QDK/Chemistry |
+| [docs/comparison.md](https://github.com/filipw/paulipropagation-qdk/blob/main/docs/comparison.md) | comparison with PauliPropagation.jl, Qiskit pauli-prop, cuPauliProp, monoprop and propaq: features and timings |
 
 ## Citing
 

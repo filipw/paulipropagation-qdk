@@ -318,12 +318,14 @@ def reference_propagate(
     min_abs_coeff: float = 0.0,
     max_freq: int | None = None,
     max_sins: int | None = None,
+    after_rotations: Callable[[str, float], bool] | None = None,
 ) -> dict[str, float]:
     """Propagates an observable backwards through rotations and CNOT gates.
 
     Every term carries the number of rotations that split it and the number of sine
     branches it took. Where two paths meet, the coefficients add and each count takes the
-    smaller value.
+    smaller value. `after_rotations` is a rule of the label and the coefficient that is asked
+    after a rotation and not after a CNOT gate, as the rules on the Majorana length are.
     """
     cnot_table = clifford_tables()["CNOT"]
     paths = {text: (coeff, 0, 0) for text, coeff in terms.items()}
@@ -360,6 +362,8 @@ def reference_propagate(
                 merge(after, text, (coeff * math.cos(theta), freq + 1, sins))
                 merge(after, image, (coeff * math.sin(theta) * sign, freq + 1, sins + 1))
             truncates = True
+            if after_rotations is not None:
+                after = {text: path for text, path in after.items() if not after_rotations(text, path[0])}
         else:
             assert gate[0] == "CNOT"
             for text in sorted(paths):

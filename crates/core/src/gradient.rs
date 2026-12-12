@@ -110,6 +110,11 @@ pub fn gradient<const W: usize>(
             "a gradient cannot be truncated by max_freq or max_sins",
         ));
     }
+    if truncation.max_majorana_length.is_some() || truncation.majorana_damping.is_some() {
+        return Err(Error::Invalid(
+            "a gradient cannot be truncated by the Majorana length",
+        ));
+    }
     if !circuit.iter().all(is_undone_by_its_adjoint) {
         return Err(Error::Invalid(
             "a gradient needs a unitary circuit: noise channels cannot be undone",

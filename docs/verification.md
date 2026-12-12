@@ -29,6 +29,10 @@ flowchart LR
 | Second engine | `pauliprop::reference` on a hash map: every term and every bit of every coefficient, under every truncation, in both pictures, on registers of several words, on any number of threads | `engines_agree.rs`, `test_threads.py` |
 | `max_terms` | bit for bit against one gate at a time on the hash map with all terms sorted by size | `capped.rs`, `test_max_terms.py` |
 | Free fermions | RXX and RZ circuits on 100 qubits against the exact evolution of Majorana pairs | `test_free_fermions.py` |
+| Majorana lengths | every product of the Majorana operators on 1 to 5 qubits, multiplied out, in the Jordan-Wigner, parity and Bravyi-Kitaev encodings and in encodings drawn at random; registers of 64 to 512 qubits | `majorana.rs`, `test_majorana.py` |
+| Truncation by Majorana length | against a term-by-term propagation, the second engine, the same rule written in Python and a propagation on labels in Python; hopping on 6 x 6 qubits against the exact evolution of Majorana pairs, where length 2 drops nothing | `truncation_reference.rs`, `engines_agree.rs`, `test_majorana.py` |
+| `cliffords_first` | the matrix of the rewritten circuit against the matrix of the circuit, up to a phase, on random circuits; propagation of both on 20 to 512 qubits; Q# circuits against the QDK state vector | `rewrite.rs`, `test_cliffords_first.py` |
+| QDK/Chemistry | energies of H2, HeH+ and H4 against the wavefunctions that the circuits prepare; the terms of each Hamiltonian short in the Majorana operators of its encoding and in no other; every term against the estimator that samples; Trotter circuits in three encodings against a state vector; every cap against a propagation on labels in Python, with the modes blocked and interleaved in both readings; noise against the noisy full-state simulator of the QDK; runs where QDK/Chemistry is installed | `test_qdk_chemistry.py` |
 | Arithmetic, symmetries, gradients, surrogates | products against matrix products; merged translations by hand; gradients against the parameter-shift rule; surrogates against the propagation, bit for bit; all four against PauliPropagation.jl | `algebra.rs`, `gradient.rs`, `surrogate.rs`, `test_algebra.py`, `test_gradient.py`, `test_surrogate.py`, `test_features_against_julia.py` |
 | Random methods | with a seed, against the same methods written in Python on the same numbers; without, averages within six standard errors; error estimates against an enumeration of all paths and against PauliPropagation.jl | `montecarlo.rs`, `test_montecarlo.py` |
 | Random numbers | xoshiro256** seeded through splitmix64: for five seeds, the first six numbers and the 1001st of the reference C code by Blackman and Vigna | `montecarlo.rs` |
@@ -139,24 +143,28 @@ Notes for repeating it:
 ## Coverage
 
 Lines of the two crates that the two test suites run, measured with `cargo llvm-cov` on
-instrumented release builds: 111 Rust tests and 462 Python tests.
+instrumented release builds: 126 Rust tests and 545 Python tests. The estimator for
+QDK/Chemistry is Python, and its tests are not among them.
 
 | Crate | Lines | Run | Functions | Run |
 | --- | ---: | ---: | ---: | ---: |
-| `crates/core` (engine) | 3,125 | 99.3 % | 410 | 99.0 % |
-| `crates/py` (Python interface) | 958 | 97.6 % | 167 | 96.4 % |
-| Both | 4,083 | 98.9 % | 577 | 98.3 % |
+| `crates/core` (engine) | 3,518 | 99.1 % | 459 | 98.9 % |
+| `crates/py` (Python interface) | 1,067 | 97.8 % | 183 | 96.7 % |
+| Both | 4,585 | 98.8 % | 642 | 98.3 % |
 
 The lines of the engine that no test runs, as `--show-missing-lines` lists them:
 
 | Lines | What |
 | ---: | --- |
 | 6 | `Clone` and `Default` of two types |
-| 4 | `unreachable!` arms |
+| 3 | `unreachable!` arms |
 | 4 | branches of resampling that its arithmetic rules out |
 | 3 | a panic in another thread: the flag it sets and the locks it leaves |
 | 2 | a round without work for the threads |
+| 2 | arms of `cliffords_first` that its callers rule out |
+| 1 | a merge of an odd number of ranges |
 | 1 | a surrogate with more than 2^32 nodes |
+| 1 | a debug assertion, which a release build leaves out |
 
 ```bash
 eval "$(cargo llvm-cov show-env --sh)"

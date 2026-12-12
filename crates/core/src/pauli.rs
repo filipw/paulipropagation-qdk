@@ -335,6 +335,18 @@ impl<const W: usize> PauliString<W> {
         ops
     }
 
+    /// The X-bits, 64 qubits to a word, qubit 0 in the lowest bit of the first word.
+    #[inline]
+    pub(crate) fn x_words(&self) -> &[u64; W] {
+        &self.x
+    }
+
+    /// The Z-bits, laid out like the X-bits.
+    #[inline]
+    pub(crate) fn z_words(&self) -> &[u64; W] {
+        &self.z
+    }
+
     /// The operators on qubits `0..num_qubits` as a string of `I`, `X`, `Y`, `Z`, qubit 0 first.
     #[must_use]
     pub fn label(&self, num_qubits: usize) -> String {

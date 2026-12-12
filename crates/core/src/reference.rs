@@ -24,6 +24,7 @@ pub fn propagate_with<const W: usize, C: Coefficient>(
     for gate in circuit {
         gate.validate(sum.num_qubits())?;
     }
+    truncation.validate(sum.num_qubits())?;
     let rules = Rules { truncation, custom };
     let (strings, coeffs) = sum.take_ordered();
     let start = strings.into_iter().zip(coeffs);
@@ -140,7 +141,7 @@ fn apply_clifford<const W: usize, P: Path>(
             }
         }
         if truncates {
-            terms.retain(|p, path| !rules.drops(p, path, min_abs));
+            terms.retain(|p, path| !rules.drops_after_clifford(p, path, min_abs));
         }
         return;
     }
@@ -151,7 +152,7 @@ fn apply_clifford<const W: usize, P: Path>(
         if gate.conjugate_clifford(&mut p) {
             path = path.scale(-1.0);
         }
-        if !(truncates && rules.drops(&p, &path, min_abs)) {
+        if !(truncates && rules.drops_after_clifford(&p, &path, min_abs)) {
             spare.insert(p, path);
         }
     }
