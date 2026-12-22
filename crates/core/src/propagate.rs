@@ -111,6 +111,9 @@ pub struct WeightDamping {
 
 impl Default for Truncation {
     /// `min_abs_coeff = 1e-10` and no other rule, as in PauliPropagation.jl.
+    ///
+    /// This is for observables. The coefficients of a state on `n` qubits are at most `2^-n`
+    /// in absolute value, so propagating one takes a threshold of that scale.
     fn default() -> Self {
         Self {
             min_abs_coeff: 1e-10,

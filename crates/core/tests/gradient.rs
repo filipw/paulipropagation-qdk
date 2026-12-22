@@ -7,9 +7,10 @@ mod common;
 use common::*;
 use pauliprop::{
     gradient, propagate, Error, Gate, MajoranaDamping, PauliOp, PauliSum, State, Truncation,
+    WeightDamping,
 };
 use rand::{rngs::StdRng, Rng, SeedableRng};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::{FRAC_PI_2, PI};
 
 fn matrix_of(sum: &PauliSum<1>) -> Matrix {
     let n = sum.num_qubits();
@@ -71,13 +72,26 @@ fn shifted(circuit: &[Gate], rotation: usize, by: f64) -> Vec<Gate> {
 }
 
 fn assert_gradient(circuit: &[Gate], observable: &PauliSum<1>, state: &State<'_, 1>, what: &str) {
+    assert_truncated_gradient(circuit, observable, &Truncation::none(), state, 1e-11, what);
+}
+
+/// Checks the value and the gradient under a truncation to `tolerance`, and returns the
+/// derivatives.
+fn assert_truncated_gradient(
+    circuit: &[Gate],
+    observable: &PauliSum<1>,
+    truncation: &Truncation,
+    state: &State<'_, 1>,
+    tolerance: f64,
+    what: &str,
+) -> Vec<f64> {
     let n = observable.num_qubits();
-    let (value, derivatives) = gradient(circuit, observable, &Truncation::none(), state).unwrap();
+    let (value, derivatives) = gradient(circuit, observable, truncation, state).unwrap();
     let (o, rho) = (matrix_of(observable), density(state, n));
 
     let expected = dense_value(circuit, &o, &rho, n);
     assert!(
-        (value - expected).abs() < 1e-11,
+        (value - expected).abs() < tolerance,
         "{what}: value {value}, dense {expected}"
     );
 
@@ -91,10 +105,165 @@ fn assert_gradient(circuit: &[Gate], observable: &PauliSum<1>, state: &State<'_,
         let down = dense_value(&shifted(circuit, k, -FRAC_PI_2), &o, &rho, n);
         let expected = (up - down) / 2.0;
         assert!(
-            (derivative - expected).abs() < 1e-11,
+            (derivative - expected).abs() < tolerance,
             "{what}: derivative {k} is {derivative}, parameter shift gives {expected}"
         );
     }
+    derivatives
+}
+
+/// The truncations that read coefficients, with thresholds far below any derivative.
+fn rules_on_coefficients() -> [Truncation; 3] {
+    [
+        Truncation::default(),
+        Truncation {
+            min_rel_coeff: Some(1e-10),
+            ..Truncation::none()
+        },
+        Truncation {
+            weight_damping: Some(WeightDamping {
+                gamma: 0.1,
+                min_abs_coeff: 1e-10,
+            }),
+            ..Truncation::none()
+        },
+    ]
+}
+
+#[test]
+fn a_small_coefficient_with_a_large_derivative_is_followed() {
+    // H and S take |0> to the state in which Y is 1, and a turn about X takes Z to
+    // cos(theta) Z + sin(theta) Y: the derivative at an angle of zero is that of a term whose
+    // coefficient is zero.
+    let mut observable = PauliSum::<1>::new(1).unwrap();
+    observable.add(&[(0, PauliOp::Z)], 1.0).unwrap();
+    for (theta, expected) in [(0.0, 1.0), (1e-13, 1.0), (PI, -1.0), (-PI, -1.0)] {
+        let circuit = [Gate::H(0), Gate::S(0), Gate::rx(theta, 0)];
+        for truncation in rules_on_coefficients() {
+            let (_, derivatives) =
+                gradient(&circuit, &observable, &truncation, &State::Zero).unwrap();
+            assert!((derivatives[0] - expected).abs() < 1e-12, "{derivatives:?}");
+        }
+    }
+}
+
+#[test]
+fn gradients_at_quarter_turns_match_the_parameter_shift_rule() {
+    let mut rng = StdRng::seed_from_u64(34);
+    let special = [0.0, FRAC_PI_2, -FRAC_PI_2, PI, -PI, 2.0 * PI, 1e-12];
+    // The share of quarter turns among the angles.
+    for share in [1.0, 0.5] {
+        let mut nonzero = 0;
+        for round in 0..60 {
+            let n = 2 + round % 2;
+            let mut circuit: Vec<Gate> = (0..rng.gen_range(8..20))
+                .map(|_| random_gate(&mut rng, n))
+                .collect();
+            for gate in &mut circuit {
+                if let Gate::Rotation { theta, .. } = gate {
+                    if rng.gen_bool(share) {
+                        *theta = special[rng.gen_range(0..special.len())];
+                    }
+                }
+            }
+            let observable = random_sum(&mut rng, n, 1 + round % 4);
+            let mixture = random_sum(&mut rng, n, 6);
+            for state in [State::Zero, State::Plus, State::Sum(&mixture)] {
+                for truncation in rules_on_coefficients() {
+                    let derivatives = assert_truncated_gradient(
+                        &circuit,
+                        &observable,
+                        &truncation,
+                        &state,
+                        1e-7,
+                        &format!("share {share}, round {round}, {state:?}, {truncation:?}"),
+                    );
+                    nonzero += derivatives.iter().filter(|d| d.abs() > 1e-3).count();
+                }
+            }
+        }
+        assert!(
+            nonzero > 300,
+            "only {nonzero} derivatives were not zero at a share of {share}"
+        );
+    }
+}
+
+#[test]
+fn gradients_where_paths_cancel_match_those_without_truncation() {
+    // Under a Heisenberg chain with one angle the total spin is conserved: many coefficients
+    // cancel at every angle, and the derivatives with respect to single rotations do not.
+    let n = 5;
+    let mut circuit = vec![Gate::X(0), Gate::H(1)];
+    for _ in 0..3 {
+        for q in 0..n - 1 {
+            for op in [PauliOp::X, PauliOp::Y, PauliOp::Z] {
+                circuit.push(Gate::Rotation {
+                    generator: vec![(q, op), (q + 1, op)],
+                    theta: 0.7,
+                });
+            }
+        }
+    }
+    let mut observable = PauliSum::<1>::new(n).unwrap();
+    for q in 0..n - 1 {
+        for op in [PauliOp::X, PauliOp::Y, PauliOp::Z] {
+            observable.add(&[(q, op), (q + 1, op)], 1.0).unwrap();
+        }
+    }
+    let mut propagated = observable.clone();
+    propagate(&circuit, &mut propagated, &Truncation::default()).unwrap();
+    let mut all = observable.clone();
+    propagate(&circuit, &mut all, &Truncation::none()).unwrap();
+    assert!(
+        propagated.len() < all.len(),
+        "no coefficient cancels: {} and {} terms",
+        propagated.len(),
+        all.len()
+    );
+    // Without truncation the gradient is checked against dense matrices above.
+    let (_, exact) = gradient(&circuit, &observable, &Truncation::none(), &State::Zero).unwrap();
+    assert!(exact.iter().filter(|d| d.abs() > 0.1).count() > 5);
+    for truncation in rules_on_coefficients() {
+        let (_, derivatives) = gradient(&circuit, &observable, &truncation, &State::Zero).unwrap();
+        for (derivative, expected) in derivatives.iter().zip(&exact) {
+            assert!(
+                (derivative - expected).abs() < 1e-7,
+                "{derivative} for {expected} with {truncation:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_error_of_a_gradient_follows_the_threshold() {
+    let mut rng = StdRng::seed_from_u64(35);
+    let mut errors = [0.0f64; 3];
+    for round in 0..20 {
+        let n = 3 + round % 2;
+        let circuit: Vec<Gate> = (0..24).map(|_| random_gate(&mut rng, n)).collect();
+        let observable = random_sum(&mut rng, n, 2);
+        let of = |truncation: &Truncation| {
+            gradient(&circuit, &observable, truncation, &State::Zero)
+                .unwrap()
+                .1
+        };
+        let exact = of(&Truncation::none());
+        for (error, min_abs_coeff) in errors.iter_mut().zip([1e-3, 1e-5, 1e-7]) {
+            let truncated = of(&Truncation {
+                min_abs_coeff,
+                ..Truncation::none()
+            });
+            for (a, b) in truncated.iter().zip(&exact) {
+                *error = error.max((a - b).abs() / min_abs_coeff);
+            }
+        }
+    }
+    // In units of the threshold.
+    assert!(
+        errors[0] > 0.0 && errors.iter().all(|&e| e < 100.0),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -199,6 +368,28 @@ fn the_value_is_that_of_the_truncated_propagation() {
         .sum();
     let size: f64 = exact_derivatives.iter().map(|d| d.abs()).sum();
     assert!(size > 0.1 && error < 0.2 * size, "error {error} of {size}");
+}
+
+#[test]
+fn starting_terms_that_no_gate_changes_are_truncated() {
+    // The rotations are away from the terms, and the first of them truncates all the same.
+    let mut observable = PauliSum::<1>::new(3).unwrap();
+    observable.add(&[(0, PauliOp::Z)], 1.0).unwrap();
+    observable.add(&[(1, PauliOp::Z)], 1e-4).unwrap();
+    let truncation = Truncation {
+        min_abs_coeff: 1e-3,
+        ..Truncation::none()
+    };
+    let rotations = [Gate::rx(0.3, 2), Gate::rz(0.4, 2)];
+    for (circuit, expected) in [(&rotations[..], 1.0), (&[Gate::H(2)][..], 1.0 + 1e-4)] {
+        let mut propagated = observable.clone();
+        propagate(circuit, &mut propagated, &truncation).unwrap();
+        let (value, derivatives) =
+            gradient(circuit, &observable, &truncation, &State::Zero).unwrap();
+        assert_eq!(value, expected);
+        assert_eq!(value, propagated.overlap_with_zero());
+        assert!(derivatives.iter().all(|&d| d == 0.0));
+    }
 }
 
 #[test]

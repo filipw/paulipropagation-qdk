@@ -110,6 +110,7 @@ let nq = 7, rng = MersenneTwister(22)
     observable = [([:Z], [1], 1.0), ([:X, :Y], [3, 6], -0.5), ([:Z, :Z], [2, 4], 0.25)]
     writegradient("gradient_exact_7", nq, circuit, params, observable; min_abs_coeff=0.0)
     writegradient("gradient_exact_plus_7", nq, circuit, params, observable; state="plus", min_abs_coeff=0.0)
+    writegradient("gradient_weight_random_7", nq, circuit, params, observable; max_weight=3, min_abs_coeff=0.0)
     writegradient("gradient_truncated_random_7", nq, circuit, params, observable; max_weight=3, min_abs_coeff=1e-3)
 end
 
@@ -117,6 +118,7 @@ let nq = 16
     circuit = tfitrottercircuit(nq, 6)
     rng = MersenneTwister(23)
     params = 0.2 .+ 0.4 .* rand(rng, countparameters(circuit))
+    writegradient("gradient_weight_tfi_16", nq, circuit, params, [([:Z], [8], 1.0)]; max_weight=4, min_abs_coeff=0.0)
     writegradient("gradient_truncated_tfi_16", nq, circuit, params, [([:Z], [8], 1.0)]; max_weight=4, min_abs_coeff=1e-4)
     writegradient("gradient_coefficient_tfi_16", nq, circuit, params, [([:Z], [8], 1.0), ([:Z, :Z], [3, 4], 0.5)]; min_abs_coeff=1e-3)
 end

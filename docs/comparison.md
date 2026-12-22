@@ -64,7 +64,7 @@ its generator into two, equal strings are added up, small terms are dropped.
 
 | With | Compared | Where |
 | --- | --- | --- |
-| PauliPropagation.jl | every term under every truncation, with noise, as states; gradients, surrogates, merged symmetries, error estimates; random cases | [verification.md](verification.md) |
+| PauliPropagation.jl | every term under every truncation, with noise, as states; gradients without a coefficient threshold, surrogates, merged symmetries, error estimates; random cases | [verification.md](verification.md) |
 | pauli-prop | every term on random circuits of Clifford gates and rotations without truncation, in both pictures | `tests/test_against_qiskit_pauli_prop.py` |
 | cuPauliProp | every term on the three benchmark circuits of up to a million terms, truncated by coefficient and by weight: no term in only one result, every coefficient equal to the last bit; on the two noisy circuits of 3.7e7 and 1.3e8 terms the number of terms, and the expectation value and the norm to 5e-14 | `benchmarks/cupauliprop.py` |
 | monoprop | every term on the transverse-field Ising chain truncated by weight alone: the same 19,327 strings, coefficients equal to 5e-13 | `benchmarks/monoprop_bench.py` |

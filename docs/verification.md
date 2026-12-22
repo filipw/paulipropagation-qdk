@@ -33,7 +33,8 @@ flowchart LR
 | Truncation by Majorana length | against a term-by-term propagation, the second engine, the same rule written in Python and a propagation on labels in Python; hopping on 6 x 6 qubits against the exact evolution of Majorana pairs, where length 2 drops nothing | `truncation_reference.rs`, `engines_agree.rs`, `test_majorana.py` |
 | `cliffords_first` | the matrix of the rewritten circuit against the matrix of the circuit, up to a phase, on random circuits; propagation of both on 20 to 512 qubits; Q# circuits against the QDK state vector | `rewrite.rs`, `test_cliffords_first.py` |
 | QDK/Chemistry | energies of H2, HeH+ and H4 against the wavefunctions that the circuits prepare; the terms of each Hamiltonian short in the Majorana operators of its encoding and in no other; every term against the estimator that samples; Trotter circuits in three encodings against a state vector; every cap against a propagation on labels in Python, with the modes blocked and interleaved in both readings; noise against the noisy full-state simulator of the QDK; runs where QDK/Chemistry is installed | `test_qdk_chemistry.py` |
-| Arithmetic, symmetries, gradients, surrogates | products against matrix products; merged translations by hand; gradients against the parameter-shift rule; surrogates against the propagation, bit for bit; all four against PauliPropagation.jl | `algebra.rs`, `gradient.rs`, `surrogate.rs`, `test_algebra.py`, `test_gradient.py`, `test_surrogate.py`, `test_features_against_julia.py` |
+| `process_infidelity` | without truncation, the bounds computed from dense matrices, on random circuits of all gates and on Q# programs with matrices from the QDK simulator; with truncation, bounds that hold those, also where rounding hides what was dropped (tiny angles, angles next to Clifford gates, 100,000 turns that add up); 130 qubits against a product over the qubits | `test_process_infidelity.py` |
+| Arithmetic, symmetries, gradients, surrogates | products against matrix products; merged translations by hand; gradients against the parameter-shift rule, truncated ones also at quarter turns and where coefficients cancel; surrogates against the propagation, bit for bit; all four against PauliPropagation.jl | `algebra.rs`, `gradient.rs`, `surrogate.rs`, `test_algebra.py`, `test_gradient.py`, `test_surrogate.py`, `test_features_against_julia.py` |
 | Random methods | with a seed, against the same methods written in Python on the same numbers; without, averages within six standard errors; error estimates against an enumeration of all paths and against PauliPropagation.jl | `montecarlo.rs`, `test_montecarlo.py` |
 | Random numbers | xoshiro256** seeded through splitmix64: for five seeds, the first six numbers and the 1001st of the reference C code by Blackman and Vigna | `montecarlo.rs` |
 | pauli-prop | random circuits of Clifford gates and rotations without truncation, in both pictures; runs where pauli-prop is installed | `test_against_qiskit_pauli_prop.py` |
@@ -69,7 +70,7 @@ and compares.
 | Every coefficient of the propagated sum | all cases |
 | Overlaps with the zero, plus, a computational basis and the maximally mixed state | all cases |
 | The sum with translations on a ring or torus merged | one case in five |
-| The gradient with respect to every angle | circuits of Clifford gates and rotations |
+| The gradient with respect to every angle, with `min_abs_coeff=0` | circuits of Clifford gates and rotations |
 
 Tolerance: 1e-11 times the largest coefficient of the reference, or 1e-11 if that is below 1,
 fixed before the runs. An overlap or a derivative may differ by that for every term of the
@@ -79,7 +80,7 @@ reference, a merged coefficient for every qubit.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 to 99,999 | 100,000 | 5,205,822 | 115,978 | 18,610 | 3,498 terms | 0 |
 | 100,000 to 1,099,999 | 1,000,000 | 51,724,210 | 1,177,255 | 185,514 | 6,733 terms | 0 |
-| 1,100,000 to 11,099,999 | 10,000,000 | 517,910,327 | 11,760,398 | 1,849,380 | 12,025 terms | 0 |
+| 1,100,000 to 11,099,999 | 10,000,000 | 517,910,327 | not compared | 1,849,380 | 12,025 terms | 0 |
 | 2,000,000 to 2,003,999, `--growth 18` | 4,000 | 428,262 | 5,288 | 710 | 7,056 terms | 0 |
 
 Apple M4 Pro, PauliPropagation.jl 0.9.2, Julia 1.13.3. The ten million cases took 99 minutes
@@ -94,13 +95,12 @@ with 8 processes:
 | `max_weight` set | 3,500,623 |
 | `min_abs_coeff` positive | 6,000,307 |
 | Each other truncation | about 1,500,000 |
-| Gradients compared | 1,175,562 |
 
 | Largest difference, all runs | Relative to the largest coefficient |
 | --- | ---: |
 | Overlap | 3.6e-15 |
 | Coefficient | 2.4e-15 |
-| Derivative | 2.5e-15 |
+| Derivative | 2.9e-15 |
 | Merged coefficient | 2.6e-15 |
 
 What it shows:
@@ -128,6 +128,9 @@ Notes for repeating it:
   truncated gradient can depend on.
 - The factor of `:ZZpihalf` that changes the weight of a string is put where it acts first.
   Otherwise a starting term above `max_weight` is dropped in the middle of the gate.
+- Gradients are taken without a threshold for the coefficients. Below one, `rewindgradient`
+  also drops the strings whose coefficient is small and whose derivative is not, which this
+  package follows. Derivatives under a threshold are checked against the parameter-shift rule.
 - Gradients use `rewindgradient` on a `PauliSum`. On a `VectorPauliSum`, PauliPropagation.jl
   keeps starting terms that a truncation would drop for as long as gates leave them unchanged;
   on a `PauliSum` it drops them after the first gate, as this package does.

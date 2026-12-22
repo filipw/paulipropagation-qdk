@@ -29,10 +29,12 @@ from ._native import (
     propagate,
     resample,
 )
+from ._infidelity import InfidelityBounds, process_infidelity
 from ._qir import circuit_from_qir
 
 __all__ = [
     "Circuit",
+    "InfidelityBounds",
     "PauliSum",
     "Surrogate",
     "circuit_from_qir",
@@ -42,6 +44,7 @@ __all__ = [
     "majorana_length",
     "mcpropagate",
     "mcsample",
+    "process_infidelity",
     "propagate",
     "resample",
 ]
