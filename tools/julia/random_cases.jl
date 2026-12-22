@@ -196,7 +196,9 @@ function randomcase(seed, growth)
         overlapfunc = state == "zero" ? overlapwithzero : overlapwithplus
         # On a `PauliSum`, as the propagation above: a `VectorPauliSum` keeps the terms of the
         # starting sum that a truncation would drop for as long as the gates leave them unchanged.
-        value, gradient = rewindgradient(circuit, psum, params, overlapfunc; min_abs_coeff, max_weight=limit(max_weight))
+        # Without a threshold for the coefficients: below one, `rewindgradient` also drops the
+        # strings whose coefficient is zero and whose derivative is not.
+        value, gradient = rewindgradient(circuit, psum, params, overlapfunc; min_abs_coeff=0.0, max_weight=limit(max_weight))
         case["gradient"] = Dict("state" => state, "value" => value, "derivatives" => gradient)
     end
     return case

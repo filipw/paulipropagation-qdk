@@ -5,7 +5,8 @@
 ``tools/julia/random_cases.jl`` makes a case from every seed and propagates it with
 PauliPropagation.jl. The same case is propagated here, and the two results must agree in
 every coefficient, in the overlaps, and where the case has them in the sum with its
-translations merged and in the gradient. Julia has to be installed, with the environment of
+translations merged and in the gradient, which is taken without a threshold for the
+coefficients. Julia has to be installed, with the environment of
 ``tools/julia`` instantiated.
 
 The seeds are divided among ``--jobs`` Julia processes. A case that differs is written to
@@ -122,7 +123,7 @@ def check(case, counts: collections.Counter) -> list[str]:
             start,
             state=reference["state"],
             max_weight=case["max_weight"],
-            min_abs_coeff=case["min_abs_coeff"],
+            min_abs_coeff=0.0,
         )
         places = compared_derivatives(case)
         comparison.check("an overlap", "gradient value", value, reference["value"], added)

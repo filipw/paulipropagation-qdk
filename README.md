@@ -102,7 +102,7 @@ A sum is truncated after every gate.
 | Option | Drops a term when |
 | --- | --- |
 | `max_weight` | it has more non-identity operators than this |
-| `min_abs_coeff` (default `1e-10`) | its coefficient is smaller than this in absolute value |
+| `min_abs_coeff` (default `1e-10`; for a [state](#states), `1e-10` times its largest coefficient) | its coefficient is smaller than this in absolute value |
 | `min_rel_coeff` | its coefficient is smaller than this fraction of the largest in the sum |
 | `max_freq` | more rotations than this split the Pauli string on its way |
 | `max_sins` | it took more sine branches of rotations than this |
@@ -213,7 +213,9 @@ value, derivatives = pp.gradient(circuit, observable, max_weight=6, min_abs_coef
 - `derivatives[k]` belongs to the rotation with the angle `circuit.angles[k]`; a T gate is a
   rotation. `circuit.with_angles(angles)` is the circuit with other angles.
 - `state` is `'zero'`, `'plus'`, `'mixed'`, the list of the qubits that are 1, or a Pauli sum.
-- Exact without truncation, approximate with it. The circuit must have no noise.
+- Exact without truncation, approximate with it. A Pauli string whose coefficient is dropped is
+  still followed where the derivative of the coefficient is not small, as at an angle of zero.
+- The circuit must have no noise.
 
 ### Surrogates
 

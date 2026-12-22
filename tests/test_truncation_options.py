@@ -169,6 +169,62 @@ def test_counts_that_are_not_counts_are_rejected(ising):
             pp.propagate(circuit, observable, **{name: 1.5})
 
 
+def brickwork(n: int) -> pp.Circuit:
+    circuit = pp.Circuit(n)
+    for layer in range(3):
+        for q in range(5):
+            circuit.rx(0.3 + 0.1 * q, q)
+            circuit.rz(0.7 - 0.1 * layer, q)
+        for q in range(4):
+            circuit.rzz(0.45, q, q + 1)
+    return circuit
+
+
+def mostly_mixed(n: int) -> pp.PauliSum:
+    """Qubits 0 and 1 in the state 0 and the others maximally mixed."""
+    state = pp.PauliSum(n)
+    for paulis in ("II", "IZ", "ZI", "ZZ"):
+        state.add(paulis, [0, 1], 2.0**-n)
+    return state
+
+
+@pytest.mark.parametrize("n", [5, 34, 40, 130, 512])
+@pytest.mark.parametrize("dtype", [float, complex])
+def test_the_default_threshold_of_a_state_follows_its_coefficients(n, dtype):
+    circuit, state = brickwork(n), mostly_mixed(n)
+    evolved = pp.propagate(circuit, state.astype(dtype), heisenberg=False)
+    few = pp.propagate(brickwork(5), mostly_mixed(5), heisenberg=False)
+    # Qubits that no gate acts on change nothing but the scale of the coefficients.
+    assert len(evolved) == len(few) > 100
+    for paulis, qubits in [("Z", [0]), ("ZZ", [0, 1]), ("XY", [1, 2]), ("ZZZ", [0, 1, 3])]:
+        observable = pp.PauliSum(n)
+        observable.add(paulis, qubits)
+        # The expectation value in the starting state, with the observable propagated.
+        exact = pp.propagate(circuit, observable, min_abs_coeff=0.0).overlap_with_pauli_sum(state)
+        assert evolved.coeff(paulis, qubits) * 2.0**n == pytest.approx(exact, abs=1e-8)
+
+    sampled = pp.mcpropagate(circuit, state.astype(dtype), max_size=10**6, heisenberg=False)
+    assert sampled.terms() == evolved.terms()
+
+
+def test_a_threshold_that_is_given_is_absolute():
+    n = 40
+    circuit, state = brickwork(n), mostly_mixed(n)
+    assert len(pp.propagate(circuit, state, heisenberg=False, min_abs_coeff=1e-10)) == 0
+    assert len(pp.mcpropagate(circuit, state, max_size=100, heisenberg=False, min_abs_coeff=1e-10)) == 0
+    # For an observable the default is absolute as well.
+    small = pp.PauliSum(1)
+    small.add("Z", [0], 1e-11)
+    rotated = pp.Circuit(1)
+    rotated.rx(0.3, 0)
+    assert len(pp.propagate(rotated, small)) == 0
+    assert len(pp.propagate(rotated, small, heisenberg=False)) == 2
+
+
+def test_a_state_without_terms_stays_empty():
+    assert len(pp.propagate(brickwork(5), pp.PauliSum(5), heisenberg=False)) == 0
+
+
 def test_sums_of_the_wrong_kind_are_rejected(ising):
     circuit, _, _ = ising
     with pytest.raises(ValueError, match="dtype must be float or complex"):

@@ -1,8 +1,8 @@
 //! Gradients, random sampling and surrogates.
 
 use super::{
-    check_callable, check_register, picture_of, pool_of, run, truncation_of, value_error, AnySum,
-    AsReal, Circuit, PauliSum, Wrap,
+    check_callable, check_register, default_min_abs_coeff, picture_of, pool_of, run, truncation_of,
+    value_error, AnySum, AsReal, Circuit, PauliSum, Wrap,
 };
 use pauliprop::{PathLimits, PauliString, Resampling, Rng, State, Surrogate as CoreSurrogate};
 use pyo3::exceptions::PyTypeError;
@@ -134,9 +134,11 @@ fn finish(rule: Option<LabelRule<'_>>) -> PyResult<()> {
 /// `'zero'`, `'plus'`, `'mixed'`, the list of the qubits that are 1 in a computational basis
 /// state, or a `PauliSum`.
 ///
-/// Without truncation the gradient is exact. With truncation it is close to the gradient of
-/// the truncated expectation value. The circuit must not have noise channels, and
-/// `max_freq` and `max_sins` are not available.
+/// Without truncation the gradient is exact. With truncation the value is that of
+/// `expectation` with the same options, and the derivatives are close to the exact ones: a
+/// Pauli string whose coefficient is below a threshold is still followed if the derivative of
+/// the coefficient is not. The circuit must not have noise channels, and `max_freq` and
+/// `max_sins` are not available.
 #[pyfunction]
 #[pyo3(signature = (
     circuit,
@@ -259,7 +261,7 @@ fn mcsample(
     method=None,
     squared=false,
     max_weight=None,
-    min_abs_coeff=1e-10,
+    min_abs_coeff=None,
     min_rel_coeff=None,
     weight_damping=None,
     custom_truncation=None,
@@ -276,7 +278,7 @@ fn mcpropagate(
     method: Option<&str>,
     squared: bool,
     max_weight: Option<u32>,
-    min_abs_coeff: f64,
+    min_abs_coeff: Option<f64>,
     min_rel_coeff: Option<f64>,
     weight_damping: Option<(f64, f64)>,
     custom_truncation: Option<Py<PyAny>>,
@@ -284,9 +286,10 @@ fn mcpropagate(
     seed: Option<u64>,
 ) -> PyResult<PauliSum> {
     check_register(circuit, observable)?;
+    let picture = picture_of(heisenberg);
     let truncation = truncation_of(
         max_weight,
-        min_abs_coeff,
+        min_abs_coeff.unwrap_or_else(|| default_min_abs_coeff(observable, picture)),
         min_rel_coeff,
         None,
         None,
@@ -295,7 +298,6 @@ fn mcpropagate(
     check_callable(py, custom_truncation.as_ref())?;
     let method = method_of(method)?;
     let resampling_size = resampling_size.unwrap_or(max_size.div_ceil(2));
-    let picture = picture_of(heisenberg);
     let mut rng = rng_of(seed);
 
     let mut result = observable.clone();

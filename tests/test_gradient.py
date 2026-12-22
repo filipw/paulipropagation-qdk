@@ -152,6 +152,87 @@ def test_a_truncated_gradient_is_close_and_does_not_depend_on_threads():
         assert pp.gradient(circuit, observable, max_weight=4, min_abs_coeff=1e-4, threads=threads) == truncated
 
 
+def ansatz(n: int, layers: int, angles: list[float]) -> pp.Circuit:
+    circuit = pp.Circuit(n)
+    angles = iter(angles)
+    for _ in range(layers):
+        for q in range(n):
+            circuit.ry(next(angles), q)
+        for q in range(n):
+            circuit.rz(next(angles), q)
+        for q in range(n - 1):
+            circuit.cx(q, q + 1)
+    return circuit
+
+
+@pytest.mark.parametrize("options", [{}, {"min_abs_coeff": 1e-6}, {"min_rel_coeff": 1e-8}], ids=str)
+@pytest.mark.parametrize("start", ["zero", "quarter turns", "half zero", "tiny"])
+def test_a_gradient_at_a_starting_point_of_an_optimization_matches_shifted_propagations(start, options):
+    rng = random.Random(4)
+    n, layers = 6, 2
+    draw = {
+        "zero": lambda: 0.0,
+        "quarter turns": lambda: rng.randrange(-4, 5) * math.pi / 2,
+        "half zero": lambda: rng.choice([0.0, rng.uniform(-3, 3)]),
+        "tiny": lambda: rng.uniform(-1e-9, 1e-9),
+    }[start]
+    angles = [draw() for _ in range(2 * n * layers)]
+    circuit = ansatz(n, layers, angles)
+    observable = pp.PauliSum(n)
+    for q in range(n - 1):
+        observable.add("ZZ", [q, q + 1], -1.0)
+    for q in range(n):
+        observable.add("X", [q], -0.8)
+
+    value, derivatives = pp.gradient(circuit, observable, **options)
+    assert value == pp.expectation(circuit, observable, **options)
+    for k, derivative in enumerate(derivatives):
+        up, down = (
+            pp.expectation(circuit.with_angles(shifted(angles, k, by)), observable, min_abs_coeff=0.0)
+            for by in (math.pi / 2, -math.pi / 2)
+        )
+        assert derivative == pytest.approx((up - down) / 2, abs=1e-4 if "min_abs_coeff" in options else 1e-6)
+    assert max(map(abs, derivatives)) > 0.5
+
+
+def test_the_gradient_of_a_gate_appended_at_an_angle_of_zero():
+    # The step of an adaptive ansatz: which gate of a pool changes the energy most?
+    n = 4
+    observable = pp.PauliSum(n)
+    for q in range(n - 1):
+        observable.add("ZZ", [q, q + 1], -1.0)
+    for q in range(n):
+        observable.add("X", [q], -0.8)
+    start = [0.4, 0.0, -0.7, 0.2, 0.0, 0.9, 0.0, 0.3]
+    largest = 0.0
+    for paulis, qubits in [("Y", [1]), ("XY", [0, 1]), ("YZ", [1, 2]), ("ZY", [2, 3]), ("YX", [0, 3])]:
+        angles = [*start, 0.0]
+        circuit = ansatz(n, 1, start)
+        circuit.rotation(paulis, qubits, 0.0)
+        _, derivatives = pp.gradient(circuit, observable)
+        up, down = (
+            pp.expectation(circuit.with_angles(shifted(angles, len(start), by)), observable, min_abs_coeff=0.0)
+            for by in (math.pi / 2, -math.pi / 2)
+        )
+        assert derivatives[-1] == pytest.approx((up - down) / 2, abs=1e-8)
+        largest = max(largest, abs(derivatives[-1]))
+    assert largest > 0.1
+
+
+def test_the_gradient_of_a_large_sum_does_not_depend_on_threads():
+    rng = random.Random(5)
+    n, layers = 9, 5
+    circuit = ansatz(n, layers, [rng.uniform(0.2, 0.7) for _ in range(2 * n * layers)])
+    observable = pp.PauliSum(n)
+    observable.add("Z", [4])
+    options = {"min_abs_coeff": 1e-6}
+    assert len(pp.propagate(circuit, observable, **options)) > 2**14
+    alone = pp.gradient(circuit, observable, threads=1, **options)
+    assert alone[0] == pp.expectation(circuit, observable, **options)
+    for threads in (2, 5):
+        assert pp.gradient(circuit, observable, threads=threads, **options) == alone
+
+
 @pytest.mark.parametrize(
     "option",
     [{"max_weight": 3}, {"min_abs_coeff": 1e-3}, {"min_rel_coeff": 1e-3}, {"weight_damping": (0.3, 1e-4)}],

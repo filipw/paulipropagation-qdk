@@ -39,7 +39,7 @@ def assert_same_terms(ours: pp.PauliSum, theirs: list, tolerance: float) -> None
 
 
 def test_reference_cases_exist():
-    for prefix, count in [("translation_merge", 4), ("gradient", 5), ("mse", 6), ("surrogate", 3)]:
+    for prefix, count in [("translation_merge", 4), ("gradient", 7), ("mse", 6), ("surrogate", 3)]:
         assert len(cases(prefix)) == count
 
 
@@ -73,8 +73,17 @@ def test_gradients_match_the_julia_reference(name):
     assert value == pytest.approx(case["value"], abs=1e-12, rel=0)
     assert len(derivatives) == len(case["gradient"]) >= 40
     assert max(map(abs, case["gradient"])) > 0.05
-    # A truncation by coefficients near the threshold can go either way on a last digit.
-    assert derivatives == pytest.approx(case["gradient"], abs=1e-11, rel=0)
+    if case["min_abs_coeff"] == 0.0:
+        assert derivatives == pytest.approx(case["gradient"], abs=1e-11, rel=0)
+        return
+    # Under a threshold for the coefficients, the reference also drops the strings whose
+    # coefficient is small and whose derivative is not. They are kept here, so the derivatives
+    # are held against those under a far lower threshold instead.
+    _, better = pp.gradient(
+        circuit, observable_of(case), state=case["state"], max_weight=case["max_weight"], min_abs_coeff=1e-9
+    )
+    error = max(abs(ours - best) for ours, best in zip(derivatives, better))
+    assert 0 < error < 20 * case["min_abs_coeff"]
 
 
 @pytest.mark.parametrize("name", cases("mse"))

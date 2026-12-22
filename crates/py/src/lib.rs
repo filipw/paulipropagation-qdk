@@ -948,7 +948,9 @@ fn run<const W: usize, C: Scalar>(
 /// After every gate the terms that a truncation selects are dropped:
 ///
 /// - `max_weight`: more non-identity operators than this.
-/// - `min_abs_coeff`: a coefficient below this in absolute value.
+/// - `min_abs_coeff`: a coefficient below this in absolute value. The default is `1e-10` for
+///   an observable. The coefficients of a state are values divided by `2^n`, so for a state
+///   it is `1e-10` times the largest coefficient of the given sum.
 /// - `min_rel_coeff`: a coefficient below this fraction of the largest in the sum.
 /// - `max_freq`: more rotations that split the Pauli string on the way than this.
 /// - `max_sins`: more sine branches of rotations on the way than this.
@@ -984,7 +986,7 @@ fn run<const W: usize, C: Scalar>(
     observable,
     *,
     max_weight=None,
-    min_abs_coeff=1e-10,
+    min_abs_coeff=None,
     min_rel_coeff=None,
     max_freq=None,
     max_sins=None,
@@ -1003,7 +1005,7 @@ fn propagate(
     circuit: &Circuit,
     observable: &PauliSum,
     max_weight: Option<u32>,
-    min_abs_coeff: f64,
+    min_abs_coeff: Option<f64>,
     min_rel_coeff: Option<f64>,
     max_freq: Option<u32>,
     max_sins: Option<u32>,
@@ -1017,9 +1019,10 @@ fn propagate(
     threads: Option<usize>,
 ) -> PyResult<PauliSum> {
     check_register(circuit, observable)?;
+    let picture = picture_of(heisenberg);
     let mut truncation = truncation_of(
         max_weight,
-        min_abs_coeff,
+        min_abs_coeff.unwrap_or_else(|| default_min_abs_coeff(observable, picture)),
         min_rel_coeff,
         max_freq,
         max_sins,
@@ -1069,7 +1072,6 @@ fn propagate(
         .map(|labels| encoding_of(&labels, observable.num_qubits()).map(Arc::new))
         .transpose()?;
     check_callable(py, custom_truncation.as_ref())?;
-    let picture = picture_of(heisenberg);
 
     let mut result = observable.clone();
     let gates = &circuit.gates;
@@ -1145,6 +1147,16 @@ fn check_callable(py: Python<'_>, callback: Option<&Py<PyAny>>) -> PyResult<()> 
             Err(PyTypeError::new_err("custom_truncation must be callable"))
         }
         _ => Ok(()),
+    }
+}
+
+/// The `min_abs_coeff` of a propagation that is not given one. The coefficients of a state on
+/// `n` qubits are at most `2^-n` in absolute value, so its threshold is relative to them.
+fn default_min_abs_coeff(sum: &PauliSum, picture: Picture) -> f64 {
+    let default = Truncation::default().min_abs_coeff;
+    match picture {
+        Picture::Heisenberg => default,
+        Picture::Schrodinger => default * dispatch!(&sum.inner, s => s.max_abs_coeff()),
     }
 }
 
