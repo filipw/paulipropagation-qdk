@@ -510,24 +510,36 @@ def test_the_last_operator_does_not_end_the_comparison_early():
     assert pp.process_infidelity(first, second, min_abs_coeff=0.0, tolerance=1e-3) == full
 
 
-def test_rounding_does_not_take_the_lower_bound_above_one():
-    above = 0
+def test_circuits_at_the_largest_infidelity():
     for seed in range(12):
         rng = random.Random(f"early {seed}")
         gates = random_gates(rng, 2, 30)
         other = gates + [("x", (0,)), ("z", (0,))]
         assert infidelity(matrix_of(2, gates), matrix_of(2, other)) == pytest.approx(1.0)
         circuit, changed_circuit = build(2, gates), build(2, other)
-        # Z on qubit 0 changes sign, so the two images are at distance 2, up to rounding.
-        operator = pp.PauliSum(2)
-        operator.add("Z", [0], 1.0)
-        images = [pp.propagate(c, operator, min_abs_coeff=0.0) for c in (circuit, changed_circuit)]
-        above += 0.25 * (images[0] - images[1]).norm() ** 2 > 1.0
         for tolerance in (None, 0.5):
             bounds = pp.process_infidelity(circuit, changed_circuit, min_abs_coeff=0.0, tolerance=tolerance)
             assert 1 - 1e-12 < bounds.lower <= 1.0
             assert bounds.upper == 1.0
-    assert above > 0
+
+
+def test_rounding_does_not_take_the_lower_bound_above_one(monkeypatch):
+    import paulipropagation_qdk._infidelity as module
+
+    def longer(*args, **kwargs):
+        # An image that is too long by a few units in the last place, as rotations can leave it.
+        # Which circuits do that depends on the sine and cosine of the platform.
+        return pp.propagate(*args, **kwargs) * (1.0 + 1e-15)
+
+    monkeypatch.setattr(module, "propagate", longer)
+    # X and Z on the qubit both change sign, so the two images are at distance 2.
+    circuit, other = build(1, []), build(1, [("x", (0,)), ("z", (0,))])
+    operator = pp.PauliSum(1)
+    operator.add("Z", [0], 1.0)
+    assert 0.25 * (longer(circuit, operator) - longer(other, operator)).norm() ** 2 > 1.0
+    for tolerance in (None, 0.5):
+        bounds = pp.process_infidelity(circuit, other, min_abs_coeff=0.0, tolerance=tolerance)
+        assert (bounds.lower, bounds.upper) == (1.0, 1.0)
 
 
 def test_within():
