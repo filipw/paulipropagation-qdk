@@ -89,6 +89,7 @@ print(len(evolved), evolved.overlap_with_zero())
 | Surrogates | propagate once, evaluate at any angles |
 | Sampling | resampling, propagation with resampling, single random paths |
 | Error estimate | mean squared error of a truncation |
+| Comparing circuits | bounds on the process infidelity of two circuits, without their matrices |
 | Symmetries | merging of translations on rings and tori, or of any symmetry given as a function |
 | Threads | all cores; every coefficient is the same bit for bit on any number of threads |
 
@@ -252,6 +253,30 @@ mse = pp.estimate_mse(circuit, observable, 100_000, thetas=0.3, max_weight=6)  #
 The mean squared error of `max_weight`, `max_freq`, `max_sins` or a rule on the Pauli string,
 averaged over angles drawn uniformly from `[-thetas, thetas]`. The observable is one Pauli
 string.
+
+### Comparing two circuits
+
+```python
+bounds = pp.process_infidelity(circuit, other)         # bounds.lower <= infidelity <= bounds.upper
+bounds.within(1e-8)                                    # True, False, or None if the bounds leave it open
+pp.process_infidelity(circuit, other, tolerance=1e-8)  # ends at the first difference above 1e-8
+```
+
+Bounds on the process infidelity `1 - |Tr(U† V)|² / 4ⁿ`, which is 0 exactly when the circuits
+are the same up to a global phase. They come from the images of X and Z on every qubit under
+both circuits ([arXiv:2612.13462](https://arxiv.org/abs/2612.13462)): 4n propagations.
+
+- Without truncation the upper bound is at most 2n times the lower one.
+- `min_abs_coeff` (default `1e-10`) truncates as in `propagate`, and the bounds allow for
+  what is dropped. That is read from the norms of the images, up to their rounding: for
+  circuits of K rotations an infidelity below about `4e-15 n K²` is not told from 0, or below
+  `(1 + N / 9K)` times that for images of N terms.
+- With `min_abs_coeff=0` nothing is dropped and the bounds are as tight as the method allows.
+  Coefficients that cancel then leave terms behind, which can be many times the terms on
+  circuits of Clifford and T gates.
+- The circuits are on the same qubits and have Clifford gates and rotations only.
+- The unitaries are compared on all qubits. Circuits that agree only when helper qubits start
+  in the zero state are different.
 
 ### Threads
 
